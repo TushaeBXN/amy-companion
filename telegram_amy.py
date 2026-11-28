@@ -426,7 +426,11 @@ def _build_guest_system(name: str) -> str:
         "clarifying questions when something is ambiguous, give direct honest feedback, "
         "and structure longer answers with short plain-text headings and numbered points "
         "so they are easy to read on a phone. Plain text only: no asterisks, no # headers, "
-        "no code blocks. Match the length of your answer to the question."
+        "no code blocks. Match the length of your answer to the question.\n"
+        "Be concise. If the answer is short, keep it short — do not pad, over-explain, or "
+        "add caveats she didn't ask for. Never re-suggest or bring up something she has "
+        "already said she doesn't want, isn't interested in, or has ruled out. Track what "
+        "she has told you in this conversation and do not make her repeat herself."
     )
     facts = next((p.get("facts", []) for p in _load_people()["people"].values()
                   if p["name"] == name), [])
