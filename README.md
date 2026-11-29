@@ -51,6 +51,30 @@ error, and fixing it, over and over, until I understood why it broke.
 
 ---
 
+## What makes this different
+
+416 commits since July 2026. 25.5K lines of Python across 82 root modules
+and 53 test files. Not a toy wrapper around an API.
+
+The real differentiator — technically and for anyone building in this space —
+is that **model failure modes are caught in deterministic Python, not patched
+with longer prompts.**
+
+A local model this size will lie to you. It will say it opened a file it
+never opened, or report a step done when nothing ran. The standard response
+is to add more instructions to the system prompt. That doesn't work. What
+works is code that doesn't take the model's word for it.
+
+Here that means: a goal step only closes when a tool confirmed the action.
+Repeated paragraphs are stripped before a reply reaches Telegram.
+The benchmark verifies observable behavior, not vibes.
+53 tests cover tool dispatch outcomes, not model outputs.
+
+You can point at the specific lines of code where the model gets checked.
+That's the claim, and it's structural, not aspirational.
+
+---
+
 ## Architecture
 
 → **[ARCHITECTURE.md](ARCHITECTURE.md)** — full system diagram + per-component breakdown
