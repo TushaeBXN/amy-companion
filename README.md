@@ -143,15 +143,24 @@ One model handles conversation, tool-calling, reasoning **and photos**. Since
 model (see `amy-mimo.Modelfile`), so no second model is installed.
 `AMY_VISION_MODEL=off` turns photo handling off; she then says she can't see them.
 
-The Modelfile sets Qwen 3.5's sampling (`top_p 0.8`, `top_k 20`, `min_p 0`,
-`presence_penalty 1.5`). The presence penalty matters: without it, a long reply
-looped on paragraphs from her previous reply until the token cap cut it off.
+The Modelfile sets Qwen 3.5's sampling (`temperature 0.7`, `top_p 0.8`,
+`top_k 20`, `min_p 0`, `presence_penalty 1.5`). Temperature 0.7 was confirmed
+after a head-to-head benchmark on 2026-11-28: temp 1.0 produced longer, slower
+replies (up to 1186 s on a single turn) with no quality gain.
+The presence penalty matters: without it, a long reply looped on paragraphs
+from her previous reply until the token cap cut it off.
 `turn_guard.drop_repeats()` is a second net: it removes repeated paragraphs
 before a chat reply is sent.
 
 Thinking is off by default on every call (`AMY_THINK=1` turns it back on) — a
 short token budget spent thinking instead of answering came back empty more
 than once, so off is the default everywhere, chat and background tasks alike.
+
+**Vision projector.** The mmproj file (`mmproj-MiMo-V2.6-Distill-Qwen-9B-f16.gguf`)
+was deleted from `~/Downloads` after `amy-mimo` was built — Ollama keeps its own
+copy internally. If you need to rebuild `amy-mimo` from scratch, download it again
+from `bartowski/MiMo-V2.6-Distill-Qwen-9B-GGUF` on Hugging Face before running
+`ollama create`.
 
 **Previous model.** Until 2026-11-21 she ran `gemma12-test`
 (Gemma4-12B-QAT-Uncensored-HauhauCS-Balanced, Q4_K_M, 7.38 GB). Its Modelfile is
