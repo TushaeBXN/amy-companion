@@ -1405,12 +1405,16 @@ _BASE_TOOLS = [
         "function": {
             "name": "consult",
             "description": (
-                "Ask a stronger model for help when you're stuck, especially for code: model='claude' (needs the "
-                "API key Brian adds, a paid service) or model='ollama:<name>' for a free local one. Any open model on "
-                "Hugging Face works: pull it with run_code, e.g. ollama pull hf.co/<user>/<repo>:Q4_K_M, then "
-                "consult with model='ollama:hf.co/<user>/<repo>:Q4_K_M'. This Mac has 16 GB, so pick a small coder "
-                "model (about 7B or less at 4-bit); it loads only while it answers. Include the code or error and what you tried. Its answer "
-                "is a source, not a fact: run it and check the result before you trust it. Limited calls per day."
+                "Ask a stronger model for help when you're stuck, especially for code. model formats: "
+                "'claude' (needs ANTHROPIC_API_KEY, paid), "
+                "'ollama:<name>' for a local model (e.g. ollama:qwen2.5-coder:7b), "
+                "'ollama@<host>:<name>' for a remote machine on the LAN — Brian's Intel MacBook Pro (192.168.1.105) "
+                "runs Ollama and already has: hermes3 (best general reasoning), llama3.1:8b (solid fallback), "
+                "hf.co/saidutta69/lfm2.5-2.6b-fable5-coding-agent-heretic:Q4_K_M (fastest, dedicated coding agent). "
+                "Example: ollama@192.168.1.105:hermes3 or ollama@192.168.1.105:hf.co/saidutta69/lfm2.5-2.6b-fable5-coding-agent-heretic:Q4_K_M. "
+                "Any open model on Hugging Face works: pull it with run_code first, e.g. ollama pull hf.co/<user>/<repo>:Q4_K_M. "
+                "This Mac has 16 GB so pick models about 7B or less at 4-bit; they load only while answering. "
+                "Include the code or error and what you tried. The answer is a source, not a fact: run it and check before you trust it. Limited calls per day."
             ),
             "parameters": {
                 "type": "object",

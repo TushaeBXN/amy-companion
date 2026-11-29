@@ -75,15 +75,23 @@ def _post(req) -> dict:
         return json.loads(r.read())
 
 
-def _local(name: str, question: str, chat=None) -> str:
+def _local(name: str, question: str, chat=None, host: str | None = None) -> str:
     if chat is None:
         import ollama
-        chat = ollama.chat
+        # host can be bare IP/hostname ("192.168.1.5") or include a port ("192.168.1.5:11434")
+        if host:
+            addr = host if host.startswith("http") else f"http://{host}"
+            if ":" not in addr.split("//", 1)[-1]:
+                addr = f"{addr}:11434"
+            chat = ollama.Client(host=addr).chat
+        else:
+            chat = ollama.chat
     try:
         r = chat(model=name, messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": question}],
                  keep_alive=0, options={"num_ctx": 8192})
     except Exception as e:
-        raise ConsultError(f"couldn't use local model {name!r}: {e}. If it isn't installed: ollama pull {name}")
+        loc = f" at {host}" if host else ""
+        raise ConsultError(f"couldn't use model {name!r}{loc}: {e}. If it isn't installed: ollama pull {name}")
     msg = r["message"] if isinstance(r, dict) else r.message
     text = (msg["content"] if isinstance(msg, dict) else msg.content or "").strip()
     if not text:
@@ -92,6 +100,14 @@ def _local(name: str, question: str, chat=None) -> str:
 
 
 def ask(question: str, model: str = "claude", *, post=None, chat=None) -> str:
+    """Ask Claude or a local/remote Ollama model for help.
+
+    model formats:
+      'claude'                   → Anthropic API (needs ANTHROPIC_API_KEY)
+      'ollama:<name>'            → local Ollama (localhost:11434)
+      'ollama@<host>:<name>'     → remote Ollama, e.g. 'ollama@macbook.local:phi3:mini'
+                                   host may include a port: 'ollama@192.168.1.5:11434:phi3:mini'
+    """
     question = (question or "").strip()
     if len(question) < 15:
         raise ConsultError("ask a real question, with the code or error you're stuck on")
@@ -100,11 +116,26 @@ def ask(question: str, model: str = "claude", *, post=None, chat=None) -> str:
     model = (model or "claude").strip()
     if model.lower() == "claude":
         answer, label = _claude(question[:12000], post), CLAUDE_MODEL
+    elif model.lower().startswith("ollama@") and len(model) > 7:
+        # Remote Ollama: "ollama@<host>:<model>" or "ollama@<host>:<port>:<model>"
+        rest = model[7:]  # everything after "ollama@"
+        parts = rest.split(":")
+        # Distinguish "host:port:model" (port is all digits) from "host:model"
+        if len(parts) >= 3 and parts[1].isdigit():
+            host = f"{parts[0]}:{parts[1]}"
+            label = ":".join(parts[2:])
+        else:
+            host = parts[0]
+            label = ":".join(parts[1:])
+        if not label:
+            raise ConsultError("remote model format is 'ollama@<host>:<model>', e.g. ollama@macbook.local:phi3:mini")
+        answer = _local(label, question[:12000], chat, host=host)
+        label = f"{label}@{host}"
     elif model.lower().startswith("ollama:") and len(model) > 7:
         label = model[7:].strip()
         answer = _local(label, question[:12000], chat)
     else:
-        raise ConsultError("model is 'claude' or 'ollama:<model name>', e.g. ollama:qwen2.5-coder:7b")
+        raise ConsultError("model is 'claude', 'ollama:<model>', or 'ollama@<host>:<model>'")
     _log(label, question, answer)
     return (f"[Answer from {label}. A teacher's answer is a source, not a fact: run it and see before you trust it.]\n"
             + answer)
