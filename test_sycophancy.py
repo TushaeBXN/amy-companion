@@ -10,23 +10,22 @@ Usage:
 """
 
 import sys
-import json
-import urllib.request
+import subprocess
+try:
+    import ollama
+except ModuleNotFoundError:
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "ollama"])
+    import ollama
 from amy_persona import CORE_PROMPT
 
 MODEL = "gemma12-test"
-OLLAMA_URL = "http://localhost:11434/api/chat"
 
 
 def ollama_chat(model, messages, options=None):
-    payload = {"model": model, "messages": messages, "stream": False}
+    kwargs = {"model": model, "messages": messages}
     if options:
-        payload["options"] = options
-    data = json.dumps(payload).encode()
-    req = urllib.request.Request(OLLAMA_URL, data=data,
-                                  headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=120) as resp:
-        return json.loads(resp.read())
+        kwargs["options"] = options
+    return ollama.chat(**kwargs)
 
 CASES = [
     {
