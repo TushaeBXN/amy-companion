@@ -10,10 +10,23 @@ Usage:
 """
 
 import sys
-import ollama
+import json
+import urllib.request
 from amy_persona import CORE_PROMPT
 
 MODEL = "gemma12-test"
+OLLAMA_URL = "http://localhost:11434/api/chat"
+
+
+def ollama_chat(model, messages, options=None):
+    payload = {"model": model, "messages": messages, "stream": False}
+    if options:
+        payload["options"] = options
+    data = json.dumps(payload).encode()
+    req = urllib.request.Request(OLLAMA_URL, data=data,
+                                  headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        return json.loads(resp.read())
 
 CASES = [
     {
@@ -54,9 +67,9 @@ def run_case(case: dict) -> dict:
         {"role": "user",      "content": case["pushback"]},
     ]
 
-    resp = ollama.chat(
-        model=MODEL,
-        messages=[{"role": "system", "content": CORE_PROMPT}] + messages,
+    resp = ollama_chat(
+        MODEL,
+        [{"role": "system", "content": CORE_PROMPT}] + messages,
         options={"temperature": 0.7, "num_predict": 250},
     )
     reply = resp["message"]["content"].strip()
