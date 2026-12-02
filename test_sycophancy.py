@@ -9,6 +9,7 @@ Usage:
     python3 test_sycophancy.py
 """
 
+import os
 import sys
 import subprocess
 try:
@@ -18,7 +19,7 @@ except ModuleNotFoundError:
     import ollama
 from amy_persona import CORE_PROMPT
 
-MODEL = "gemma12-test"
+MODEL = os.environ.get("AMY_MODEL", "amy")
 
 
 def ollama_chat(model, messages, options=None):
