@@ -566,16 +566,16 @@ def run_turn(history, mem, image=None, amy_state=None,
     _reply_text = ""
     if msg.get("content"):
         clean = _strip_trailers(msg["content"])
-        # Catch claimed-but-not-done: append a plain note when Amy says she did
-        # work that no tool actually executed this turn.
+        # Catch claimed-but-not-done: show note to user but don't store it in
+        # history — storing it caused Amy to treat the correction as her own
+        # words on the next turn, producing incoherent replies.
         _note = _turn_guard.unbacked_claim_note(clean, _logged_tool_calls)
-        if _note:
-            clean = clean + _note
-        msg["content"] = clean
+        display = clean + _note if _note else clean
+        msg["content"] = clean          # history: clean only
         if channel == "voice":
-            clean = _turn_guard.trim_trailing_question(clean, user_task, [])
-            msg["content"] = clean
-        _cut = voice.speak_streamed(clean, interruptible=(channel == "voice"))
+            display = _turn_guard.trim_trailing_question(display, user_task, [])
+            msg["content"] = clean      # still store clean in history
+        _cut = voice.speak_streamed(display, interruptible=(channel == "voice"))
         if _cut:   # Brian talked over her: keep only what he actually heard
             clean = (voice.last_spoken.strip() + " [interrupted]").strip()
             msg["content"] = clean
@@ -887,12 +887,11 @@ def run_turn_streaming(history, mem, image=None, amy_state=None,
     if msg and msg.get("content"):
         clean = _strip_trailers(msg["content"])
         _note = _turn_guard.unbacked_claim_note(clean, _logged_tool_calls)
-        if _note:
-            clean = clean + _note
-        msg["content"] = clean
+        display = clean + _note if _note else clean
+        msg["content"] = clean          # history: clean only
 
-        yield from _fake_stream(clean)
-        voice.speak_streamed(clean)
+        yield from _fake_stream(display)
+        voice.speak_streamed(display)
         mem.add("assistant", clean)
 
     if amy_state:
