@@ -73,6 +73,7 @@ try:
 except OSError:
     pass
 import learnings as _learnings
+import turn_guard as _turn_guard
 from task_queue import get_queue as _get_task_queue
 from datetime import datetime as _dt, timezone as _tz, date as _date
 try:
@@ -565,6 +566,11 @@ def run_turn(history, mem, image=None, amy_state=None,
     _reply_text = ""
     if msg.get("content"):
         clean = _strip_trailers(msg["content"])
+        # Catch claimed-but-not-done: append a plain note when Amy says she did
+        # work that no tool actually executed this turn.
+        _note = _turn_guard.unbacked_claim_note(clean, _logged_tool_calls)
+        if _note:
+            clean = clean + _note
         msg["content"] = clean
         if channel == "voice":
             clean = _turn_guard.trim_trailing_question(clean, user_task, [])
@@ -823,6 +829,7 @@ def run_turn_streaming(history, mem, image=None, amy_state=None,
 
     # ── Normal tool-hop loop ──────────────────────────────────────────────────
     _seen_calls = {}
+    _logged_tool_calls: list = []
     msg = None
 
     for _ in range(MAX_TOOL_HOPS):
@@ -862,6 +869,11 @@ def run_turn_streaming(history, mem, image=None, amy_state=None,
                 result = tools.dispatch(name, args, mem)
                 _seen_calls[call_key] = result
                 print(f"  [result] {str(result)[:120]}", flush=True)
+            _logged_tool_calls.append({
+                "name": name,
+                "args": args if isinstance(args, dict) else str(args),
+                "result_snippet": str(result)[:200] if result else "",
+            })
 
             reminder = (f"\n\n[You are mid-task. Complete the user's request: "
                         f"\"{user_task[:150]}\". Do not greet — keep working.]")
@@ -874,6 +886,9 @@ def run_turn_streaming(history, mem, image=None, amy_state=None,
 
     if msg and msg.get("content"):
         clean = _strip_trailers(msg["content"])
+        _note = _turn_guard.unbacked_claim_note(clean, _logged_tool_calls)
+        if _note:
+            clean = clean + _note
         msg["content"] = clean
 
         yield from _fake_stream(clean)
