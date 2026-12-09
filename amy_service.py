@@ -3,6 +3,7 @@ and keeps a log. Nobody starts her by hand any more, so two copies can't kill ea
 
     python3 amy_service.py install     write the agent, start it
     python3 amy_service.py restart     after a deploy (the only restart anyone needs)
+    python3 amy_service.py dashboard   start the live dashboard at http://localhost:3001/dashboard
     python3 amy_service.py status | stop | start | logs | uninstall
 
 Her secrets stay where they are: .env is read by the code, and .env.amy is sourced the way it was by hand."""
@@ -134,6 +135,12 @@ def main(argv: list) -> int:
         print("removed")
     elif cmd == "logs":
         os.execvp("tail", ["tail", "-n", "60", "-f", str(LOG_DIR / f"{LABEL}.log")])
+    elif cmd == "dashboard":
+        port = int(argv[2]) if len(argv) > 2 else 3001
+        os.execvp(str(HERE / "venv" / "bin" / "python"), [
+            str(HERE / "venv" / "bin" / "python"),
+            str(HERE / "dashboard_server.py"),
+        ])
     else:
         i = info()
         print(f"{'running, pid ' + str(i['pid']) if i['pid'] else 'loaded but not running' if i['loaded'] else 'not installed/loaded'}")
