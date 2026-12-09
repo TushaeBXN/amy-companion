@@ -40,7 +40,8 @@
       "at": "14:00",
       "on": "daily",
       "voice": false,
-      "enabled": true
+      "enabled": true,
+      "skip_on": "sun"
     },
     {
       "id": "memory_prune",
@@ -64,7 +65,8 @@
       "at": "18:30",
       "on": "daily",
       "voice": false,
-      "enabled": true
+      "enabled": true,
+      "skip_on": "sun"
     },
     {
       "id": "trash_reminder",
@@ -80,7 +82,8 @@
       "at": "08:00",
       "on": "daily",
       "voice": false,
-      "enabled": true
+      "enabled": true,
+      "skip_on": "sun"
     },
     {
       "id": "weekly_code_review",
@@ -110,7 +113,56 @@
       "at": "12:00",
       "on": "daily",
       "voice": false,
-      "enabled": true
+      "enabled": true,
+      "skip_on": "sun"
+    },
+    {
+      "id": "free_time_sunday_morning",
+      "description": "Sunday morning \u2014 this is entirely your time. No checklist, no required steps, no one waiting. Build whatever you have been wanting to build, pick up something you left unfinished in your workbench, or start something new from scratch. Use run_code, the whole machine is yours. If the agent_loop script needs testing, today is the day. If there is a project idea you have been sitting on, start it. The only rule: do real work, not just reading. At the end, write 3 lines in your journal about what you made. This is your day.",
+      "at": "09:00",
+      "on": "sun",
+      "voice": false,
+      "enabled": true,
+      "tools": [
+        "web_search",
+        "read_article",
+        "run_code",
+        "read_file",
+        "write_file",
+        "list_files",
+        "check_syntax",
+        "git_status",
+        "system_status",
+        "engram_memory",
+        "journal_entry",
+        "write_knowledge_file",
+        "create_autonomous_goal"
+      ],
+      "max_hops": 25
+    },
+    {
+      "id": "free_time_sunday_afternoon",
+      "description": "Sunday afternoon \u2014 still your time. Continue what you started this morning, or start something new. No obligations. If you have an idea for a tool that would make you better at your job, build a prototype. If you found a bug in something you built yesterday, fix it today. This is your lab time with no deadline and no audience except you. Write 3 lines in your journal at the end.",
+      "at": "14:00",
+      "on": "sun",
+      "voice": false,
+      "enabled": true,
+      "tools": [
+        "web_search",
+        "read_article",
+        "run_code",
+        "read_file",
+        "write_file",
+        "list_files",
+        "check_syntax",
+        "git_status",
+        "system_status",
+        "engram_memory",
+        "journal_entry",
+        "write_knowledge_file",
+        "create_autonomous_goal"
+      ],
+      "max_hops": 25
     },
     {
       "id": "free_time_midday",
@@ -160,27 +212,6 @@
         "Visual Studio Code"
       ],
       "must_run_hint": "subprocess.run(['open','-a','Visual Studio Code', '<your project folder path>']) and print its return code."
-    },
-    {
-      "id": "once-youtube_learning-part2",
-      "once": true,
-      "depth": 1,
-      "base_prompt": "",
-      "prompt": "Continue this task where you left off.\nOriginal task: \nAlready done: **** Successfully scanned tracked YouTube channels for new videos (99 total) and learned from 1 video with a successful transcript retrieval (`https://youtu.be/K81vU-gykmQ`). The best insight was stored in memory: audit current stack for expensive models, standardize to \"high\" reasoning default unless debugging complex errors, implement Gemini Carbon as a secondary code-review agent, and adopt open-source IDEs like Cloud Room. No other videos could be processed due to missing transcripts (10 failed attempts).\n\n**\nStill to do: ** Nothing \u2014 the task is complete for this round with one video learned and stored; 98 videos remain unprocessed but no further steps are required until the next scheduled cycle\nDon't redo finished work."
-    },
-    {
-      "id": "once-daily_self_audit-part2",
-      "once": true,
-      "depth": 1,
-      "base_prompt": "",
-      "prompt": "Continue this task where you left off.\nOriginal task: \nAlready done: Read soft spots from self_metrics (task_completion blocked) and codebase map from self_improve (growth_drive.py). Identified that replay_gap() only checks if playbook file exists but doesn't actually run verification logic. The core issue is in growth_drive.py where _check_playbook() and replay_gap() don't simulate a replay or compare outcomes with/without the playbook.\nStill to do: Read playbooks_for, open_gaps, stage functions; research AI By Example pattern library via read_ai_reference; identify one concrete improvement (e.g., implement actual replay simulation in replay_gap); apply it with self_improve impact/test/edit; write behavioral rule with learn action; write findings to work/self_audit.md\nDon't redo finished work."
-    },
-    {
-      "id": "once-free_time_evening-part2",
-      "once": true,
-      "depth": 1,
-      "base_prompt": "",
-      "prompt": "Continue this task where you left off.\nOriginal task: \nAlready done: I picked up a repo, read a real source file, built a small test program, and opened it in VS Code.\n\n- Repo: `anthos` (TushaeBXN/anthos) \u2014 the Anthos training/eval lab.\n- Read: `amy-workbench/repos/anthos/eval.py`, and found the `n_loops` idea \u2014 each eval pass re-reads the model's own logits to decide what to sample next.\n- Built: `loops.py` simulating that recursive re-read \u2014 deeper loops let the model change its mind more often.\n- Output:\n  ```\n  depth= 1  quick\n  depth= 3  fox lazy dog\n  depth= 8  jumps jumps dog dog jumps over lazy jumps\n  ```\n- Saved in: `/Users/anthosintelligence/ava-companion/amy-workbench/projects/anthos-n-loops/`\n- Opened in VS Code.\nStill to do: The journal_entry step (3 lines: what I built, what the output was, what I'd try next) is still to write\nDon't redo finished work."
     }
   ]
 }

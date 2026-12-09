@@ -314,6 +314,9 @@ def _is_due(task, last, now):
         on = task.get("on", "daily")
         if on != "daily" and _WEEKDAYS[now.weekday()] != on:
             return False
+        skip_on = task.get("skip_on")
+        if skip_on and _WEEKDAYS[now.weekday()] == skip_on:
+            return False
         hh, mm = map(int, task["at"].split(":"))
         slot = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
         return now >= slot and (not last or last < slot.timestamp())
