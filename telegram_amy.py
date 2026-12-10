@@ -845,7 +845,7 @@ def _chat_turn(user_text: str, image_bytes: bytes | None = None,
         _log(f"  … {who}: " + ("out of steps" if msg.get("tool_calls") else "no final answer yet")
              + " — asking Amy to wrap up")
         _gid = ""
-        if is_owner and not _bare:
+        if is_owner and not _bare and _turn_guard.is_task_request(user_text):
             try:
                 _g, _ = _turn_guard.queue_goal(_turn_guard.objective_for(user_text, history[:-1]),
                                                "Brian asked for this in chat; the chat turn ran out of steps")
@@ -924,6 +924,7 @@ def _chat_turn(user_text: str, image_bytes: bytes | None = None,
                     msg = dict(_msg_to_dict(msg), content=_reply_text)
                     history[-1] = msg
             _unfinished = (msg is not None and bool(_turn_guard.real_work(_logged_tool_calls)) is False
+                           and _turn_guard.is_task_request(user_text)
                            and (_turn_guard.asks_to_continue(_reply_text) or _turn_guard.is_continue_word(user_text)))
             if _unfinished:
                 _obj = _turn_guard.objective_for(user_text, history[:-1])
