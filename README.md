@@ -85,7 +85,28 @@ That's the claim, and it's structural, not aspirational.
 
 Runs on an **Apple M4 Mac Mini** — 16 GB RAM, 256 GB SSD, macOS Tahoe.
 Inference is handled entirely by Ollama on the M4's Neural Engine + GPU.
-No cloud, no API calls, no data leaving the machine.
+Her own reasoning and memory stay on the machine; see *Privacy* below for the
+optional connections that don't.
+
+### Privacy
+
+**Local by default.** Chat, memory, the thought log, the journal and the
+bookshelf live on this Mac, and the base model runs through local Ollama.
+
+**What can leave the machine.** These are optional or feature-specific, and
+anything in the text she sends to them goes with it:
+
+| Connection | Sends data to | Active when |
+|------------|---------------|-------------|
+| `consult` → `ollama@<host>:<model>` | Another computer on the local network running Ollama | She consults a remote host (her normal way to get a second opinion) |
+| `consult` → Claude (dormant) | Anthropic API | Only if `ANTHROPIC_API_KEY` is set; with no key she cannot reach Claude |
+| Telegram bot | Telegram | `amy_service.py` / `telegram_amy.py` is running |
+| `web.py`, `browse*.py` | Search engines and sites she visits | She searches or browses |
+| `moltbook.py` | Moltbook (public posts and comments) | Her account is registered |
+
+Her consults go to another machine on the local network, not to Claude. To stay
+fully local, leave `ANTHROPIC_API_KEY` unset (the Claude path stays off), don't
+point `consult` at remote hosts, and don't run the Telegram service or Moltbook client.
 
 ---
 
@@ -205,9 +226,10 @@ Amy has the whole machine, not just a chat window. `run_code` runs real Python
 (a real shell: network, subprocess, the works) from her own workbench at
 `~/amy-workbench`, where she can install things, try them, and break them
 without asking first. Every run is logged there. When she's stuck on something
-beyond her, `consult` lets her ask a stronger model for help — Claude, if
-Brian sets `ANTHROPIC_API_KEY`, or any free local/Hugging Face model pulled
-through Ollama — and the answer is logged as a source to test, never trusted
+beyond her, `consult` lets her ask a stronger model for help — usually a model
+on another machine on the local network via remote Ollama, or any free
+local/Hugging Face model pulled through Ollama (Claude is supported in code but
+stays off unless Brian sets `ANTHROPIC_API_KEY`) — and the answer is logged as a source to test, never trusted
 outright.
 
 The one fixed edge: her own machine and her own work, never someone else's
@@ -340,7 +362,7 @@ This list is the files actually in use. A couple of older, paused features
 | `thoughts.py` | Background thought buffer — genuine thoughts while idle |
 | `tools.py` | ~76 tools + dispatcher; `chat_tools()` trims that to the ones actually used live in chat (the rest stay reachable through a goal) |
 | `anchors.py` | Lessons with limits — hash-chained receipts, computed confidence, Brian-only confirmation |
-| `study.py` | Topics, closed-book drills scored by code, spaced review levels, teacher sessions with a frontier/local model |
+| `study.py` | Topics, closed-book drills scored by code, spaced review levels, teacher sessions where a frontier or local model's answer is pasted in and logged as a low-trust source (she doesn't call frontier models herself) |
 | `bookshelf.py` | Her bookshelf: see, open, read in order, search her ingested books; skips copyright/contents/index pages |
 | `consult.py` | Ask Claude or a free local model for help; daily call cap; answers are logged as sources, not facts |
 | `pdf_read.py` | Read a local PDF a few pages at a time without ingesting it |
