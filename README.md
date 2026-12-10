@@ -362,7 +362,7 @@ This list is the files actually in use. A couple of older, paused features
 | `thoughts.py` | Background thought buffer — genuine thoughts while idle |
 | `tools.py` | ~76 tools + dispatcher; `chat_tools()` trims that to the ones actually used live in chat (the rest stay reachable through a goal) |
 | `anchors.py` | Lessons with limits — hash-chained receipts, computed confidence, Brian-only confirmation |
-| `study.py` | Topics, closed-book drills scored by code, spaced review levels, teacher sessions with a frontier/local model |
+| `study.py` | Topics, closed-book drills scored by code, spaced review levels, teacher sessions where a frontier or local model's answer is pasted in and logged as a low-trust source (she doesn't call frontier models herself) |
 | `bookshelf.py` | Her bookshelf: see, open, read in order, search her ingested books; skips copyright/contents/index pages |
 | `consult.py` | Ask Claude or a free local model for help; daily call cap; answers are logged as sources, not facts |
 | `pdf_read.py` | Read a local PDF a few pages at a time without ingesting it |
