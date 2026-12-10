@@ -85,7 +85,27 @@ That's the claim, and it's structural, not aspirational.
 
 Runs on an **Apple M4 Mac Mini** — 16 GB RAM, 256 GB SSD, macOS Tahoe.
 Inference is handled entirely by Ollama on the M4's Neural Engine + GPU.
-No cloud, no API calls, no data leaving the machine.
+Her own reasoning and memory stay on the machine; see *Privacy* below for the
+optional connections that don't.
+
+### Privacy
+
+**Local by default.** Chat, memory, the thought log, the journal and the
+bookshelf live on this Mac, and the base model runs through local Ollama.
+
+**What can leave the machine.** These are optional or feature-specific, and
+anything in the text she sends to them goes with it:
+
+| Connection | Sends data to | Active when |
+|------------|---------------|-------------|
+| `consult` → Claude | Anthropic API | `ANTHROPIC_API_KEY` is set |
+| `consult` → `ollama@<host>:<model>` | Another computer running Ollama | Brian (or she) names a remote host |
+| Telegram bot | Telegram | `amy_service.py` / `telegram_amy.py` is running |
+| `web.py`, `browse*.py` | Search engines and sites she visits | She searches or browses |
+| `moltbook.py` | Moltbook (public posts and comments) | Her account is registered |
+
+To stay fully local, leave `ANTHROPIC_API_KEY` unset, don't point `consult` at
+remote hosts, and don't run the Telegram service or Moltbook client.
 
 ---
 
