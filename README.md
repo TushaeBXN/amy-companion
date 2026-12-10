@@ -98,14 +98,15 @@ anything in the text she sends to them goes with it:
 
 | Connection | Sends data to | Active when |
 |------------|---------------|-------------|
-| `consult` → Claude | Anthropic API | `ANTHROPIC_API_KEY` is set |
-| `consult` → `ollama@<host>:<model>` | Another computer running Ollama | Brian (or she) names a remote host |
+| `consult` → `ollama@<host>:<model>` | Another computer on the local network running Ollama | She consults a remote host (her normal way to get a second opinion) |
+| `consult` → Claude (dormant) | Anthropic API | Only if `ANTHROPIC_API_KEY` is set; with no key she cannot reach Claude |
 | Telegram bot | Telegram | `amy_service.py` / `telegram_amy.py` is running |
 | `web.py`, `browse*.py` | Search engines and sites she visits | She searches or browses |
 | `moltbook.py` | Moltbook (public posts and comments) | Her account is registered |
 
-To stay fully local, leave `ANTHROPIC_API_KEY` unset, don't point `consult` at
-remote hosts, and don't run the Telegram service or Moltbook client.
+Her consults go to another machine on the local network, not to Claude. To stay
+fully local, leave `ANTHROPIC_API_KEY` unset (the Claude path stays off), don't
+point `consult` at remote hosts, and don't run the Telegram service or Moltbook client.
 
 ---
 
@@ -225,9 +226,10 @@ Amy has the whole machine, not just a chat window. `run_code` runs real Python
 (a real shell: network, subprocess, the works) from her own workbench at
 `~/amy-workbench`, where she can install things, try them, and break them
 without asking first. Every run is logged there. When she's stuck on something
-beyond her, `consult` lets her ask a stronger model for help — Claude, if
-Brian sets `ANTHROPIC_API_KEY`, or any free local/Hugging Face model pulled
-through Ollama — and the answer is logged as a source to test, never trusted
+beyond her, `consult` lets her ask a stronger model for help — usually a model
+on another machine on the local network via remote Ollama, or any free
+local/Hugging Face model pulled through Ollama (Claude is supported in code but
+stays off unless Brian sets `ANTHROPIC_API_KEY`) — and the answer is logged as a source to test, never trusted
 outright.
 
 The one fixed edge: her own machine and her own work, never someone else's
