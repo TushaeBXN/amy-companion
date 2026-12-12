@@ -30,6 +30,16 @@ def _emit(event: str, data: dict):
         pass
 
 
+def _diary(entry: str, tags: list[str]):
+    if os.environ.get("AMY_ENGRAM_DIARY", "1") == "0":
+        return
+    try:
+        import engram_bridge as _eb
+        _eb.diary_write(entry, tags=tags)
+    except Exception:
+        pass
+
+
 def _load(path: Path) -> dict:
     try:
         with open(path, encoding="utf-8") as f:
@@ -159,6 +169,7 @@ def add_task(
         _save(path, data)
 
     _emit("TaskScheduled", {"id": tid, "when": when_desc, "title": entry["title"]})
+    _diary(f"Scheduled proactive task {tid} ({when_desc}): {entry['title']}", ["scheduler"])
     return True, f"Scheduled {tid} ({when_desc}): {entry['title']}"
 
 

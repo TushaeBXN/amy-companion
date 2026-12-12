@@ -1499,6 +1499,8 @@ _BASE_TOOLS = [
                     "k": {"type": "integer", "description": "Number of search hits (default 5, max 20)."},
                     "max_files": {"type": "integer", "description": "Max files to scan (index_dir/refresh)."},
                     "auto_refresh": {"type": "boolean", "description": "Auto re-index file on idle changes (default true)."},
+                    "include_engram": {"type": "boolean", "description": "Also search Engram memory palace alongside RAG files (search, default true)."},
+                    "sync_engram": {"type": "boolean", "description": "Also promote a summary/pointer into Engram memory (index_file default false, index_note default true)."},
                 },
                 "required": ["action"],
             },
@@ -3353,10 +3355,12 @@ def dispatch(name, args, memory=None):
         if act == "index_file":
             res = rag.index_file(str(args.get("path") or ""), label=str(args.get("label") or ""),
                                  tags=str(args.get("tags") or ""),
-                                 auto_refresh=bool(args.get("auto_refresh", True)))
+                                 auto_refresh=bool(args.get("auto_refresh", True)),
+                                 sync_engram=bool(args.get("sync_engram", False)))
             if res["status"] == "error":
                 return f"rag_index: {res['error']}"
-            return f"RAG {res['status']}: '{res['label']}' ({res['chunks']} chunks)."
+            synced = " + synced to Engram" if res.get("engram_synced") else ""
+            return f"RAG {res['status']}: '{res['label']}' ({res['chunks']} chunks{synced})."
         if act == "index_dir":
             res = rag.index_dir(str(args.get("path") or ""), tags=str(args.get("tags") or ""),
                                 max_files=int(args.get("max_files") or 40),
@@ -3367,19 +3371,23 @@ def dispatch(name, args, memory=None):
                     f"{res['unchanged']} unchanged, {res['skipped']} skipped.")
         if act == "index_note":
             res = rag.index_note(str(args.get("label") or ""), str(args.get("text") or ""),
-                                 tags=str(args.get("tags") or ""))
+                                 tags=str(args.get("tags") or ""),
+                                 sync_engram=bool(args.get("sync_engram", True)))
             if res["status"] == "error":
                 return f"rag_index: {res['error']}"
-            return f"RAG note {res['status']}: '{res['label']}' ({res['chunks']} chunks)."
+            synced = " + synced to Engram" if res.get("engram_synced") else ""
+            return f"RAG note {res['status']}: '{res['label']}' ({res['chunks']} chunks{synced})."
         if act == "search":
             hits = rag.search(str(args.get("query") or ""), k=int(args.get("k") or 5),
-                              tag=str(args.get("tags") or ""))
+                              tag=str(args.get("tags") or ""),
+                              include_engram=bool(args.get("include_engram", True)))
             if not hits:
-                return "No matching chunks in RAG index."
-            lines = [f"RAG search results ({len(hits)}):"]
+                return "No matching chunks in RAG index or Engram."
+            lines = [f"RAG + Engram search results ({len(hits)}):"]
             for i, h in enumerate(hits, 1):
+                origin = h.get("origin", "rag")
                 tag_s = f" [{h['tags']}]" if h.get("tags") else ""
-                lines.append(f"[{i}] {h['label']}{tag_s} (score={h['score']}):\n{h['text'][:500]}")
+                lines.append(f"[{i}] ({origin}) {h['label']}{tag_s} (score={h['score']}):\n{h['text'][:500]}")
             return "\n\n".join(lines)
         if act == "list":
             srcs = rag.list_sources(tag=str(args.get("tags") or ""))

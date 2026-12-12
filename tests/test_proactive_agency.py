@@ -91,7 +91,8 @@ def test_self_rag_hybrid_index_search_refresh_and_root_isolation(tmp_path):
     outside = tmp_path / "outside.txt"
     outside.write_text("top secret")
 
-    rag = SR.SelfRAG(db_path=tmp_path / "rag.db", embed_fn=_toy_embed, allowed_roots=[allowed])
+    rag = SR.SelfRAG(db_path=tmp_path / "rag.db", embed_fn=_toy_embed, allowed_roots=[allowed],
+                     engram_search_fn=lambda q, n: [], engram_add_fn=lambda *a, **k: "")
 
     # Blocks files outside allowed roots
     bad = rag.index_file(outside)
@@ -214,7 +215,8 @@ def test_proactive_agency_tools_wired_across_stack(tmp_path, monkeypatch):
     assert "Scheduled amy-" in tools.dispatch("schedule_task", {"action": "add", "prompt": "Audit logs", "in_minutes": 15}, None)
     assert "Audit logs" in tools.dispatch("schedule_task", {"action": "list"}, None)
 
-    rag = SR.SelfRAG(db_path=tmp_path / "rag.db", embed_fn=lambda _: None, allowed_roots=[tmp_path])
+    rag = SR.SelfRAG(db_path=tmp_path / "rag.db", embed_fn=lambda _: None, allowed_roots=[tmp_path],
+                     engram_search_fn=lambda q, n: [], engram_add_fn=lambda *a, **k: "")
     monkeypatch.setattr(SR, "_default", rag)
     assert "RAG note indexed" in tools.dispatch("rag_index", {"action": "index_note", "label": "Spec", "text": "Use WAL mode for SQLite concurrency."}, None)
     assert "WAL mode" in tools.dispatch("rag_index", {"action": "search", "query": "SQLite WAL concurrency"}, None)
@@ -224,3 +226,38 @@ def test_proactive_agency_tools_wired_across_stack(tmp_path, monkeypatch):
     assert "Registered device 'gb10'" in tools.dispatch("device_bridge", {"action": "register", "device": "gb10", "capabilities": "gpu"}, None)
     assert "Queued message" in tools.dispatch("device_bridge", {"action": "send", "device": "gb10", "topic": "train", "payload": "start lora"}, None)
     assert "1 device(s)" in tools.dispatch("device_bridge", {"action": "status"}, None)
+
+
+def test_self_rag_unifies_engram_search_filters_outdated_and_syncs_notes(tmp_path):
+    synced = []
+
+    def fake_engram_search(q, n):
+        return [
+            {"id": "mem-old", "status": "OUTDATED", "text": "Old wrong fact", "score": 0.99, "wing": "amy", "room": "general"},
+            {"id": "mem-cur", "status": "CURRENT", "text": "Engram remembers Amy runs on M4 Mac mini.", "score": 0.92, "wing": "amy", "room": "hardware", "hall": "facts"},
+        ]
+
+    def fake_engram_add(content, room="rag", source_ref=""):
+        synced.append((content, room, source_ref))
+        return "ok"
+
+    rag = SR.SelfRAG(
+        db_path=tmp_path / "rag.db",
+        embed_fn=lambda _: None,
+        allowed_roots=[tmp_path],
+        engram_search_fn=fake_engram_search,
+        engram_add_fn=fake_engram_add,
+    )
+    res = rag.index_note("Hardware Note", "Mac mini M4 has 16GB unified memory.", sync_engram=True)
+    assert res["engram_synced"] is True
+    assert len(synced) == 1 and synced[0][1] == "rag" and synced[0][2] == "note://hardware-note"
+
+    hits = rag.search("Mac mini M4 memory", k=5, include_engram=True)
+    origins = {h["origin"] for h in hits}
+    assert origins == {"rag", "engram"}
+    assert all("Old wrong fact" not in h["text"] for h in hits)
+    assert any("engram:amy/hardware" == h["label"] for h in hits)
+
+    # include_engram=False returns only local RAG hits
+    rag_only = rag.search("Mac mini M4 memory", k=5, include_engram=False)
+    assert rag_only and all(h["origin"] == "rag" for h in rag_only)

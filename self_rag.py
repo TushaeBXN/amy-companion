@@ -112,11 +112,28 @@ def _fts_query(raw: str) -> str:
     return " OR ".join(kept)
 
 
+def _default_engram_search(query: str, n: int = 5) -> list[dict]:
+    import json as _json
+    import engram_bridge as _eb
+    raw = _eb.search(query, n=n)
+    data = _json.loads(raw) if isinstance(raw, str) else raw
+    return data if isinstance(data, list) else []
+
+
+def _default_engram_add(content: str, room: str = "rag", source_ref: str = "") -> str:
+    import engram_bridge as _eb
+    return _eb.add_memory(content=content, wing="amy", room=room, hall="facts",
+                          source="tool", source_ref=source_ref)
+
+
 class SelfRAG:
     def __init__(self, db_path: Path | str = DEFAULT_DB, embed_fn=None,
-                 allowed_roots: list[Path | str] | None = None):
+                 allowed_roots: list[Path | str] | None = None,
+                 engram_search_fn=None, engram_add_fn=None):
         self.db_path = Path(db_path)
         self.embed_fn = _default_embed if embed_fn is None else embed_fn
+        self.engram_search_fn = _default_engram_search if engram_search_fn is None else engram_search_fn
+        self.engram_add_fn = _default_engram_add if engram_add_fn is None else engram_add_fn
         self._roots = ([Path(r).expanduser().resolve() for r in allowed_roots]
                        if allowed_roots is not None else default_allowed_roots())
         self._lock = threading.Lock()
@@ -233,8 +250,19 @@ class SelfRAG:
         return {"status": "indexed", "chunks": len(pieces), "embedded": embedded,
                 "path": source_key, "label": label}
 
+    def _try_engram_sync(self, label: str, text: str, source_ref: str) -> bool:
+        if not self.engram_add_fn:
+            return False
+        try:
+            collapsed = re.sub(r"\s+", " ", text or "").strip()[:600]
+            snippet = f"[{label}] {collapsed}"
+            self.engram_add_fn(snippet, room="rag", source_ref=source_ref)
+            return True
+        except Exception:
+            return False
+
     def index_file(self, path: str | Path, label: str = "", tags: str = "",
-                   auto_refresh: bool = True) -> dict:
+                   auto_refresh: bool = True, sync_engram: bool = False) -> dict:
         p, err = self._safe_path(path)
         if err or p is None:
             return {"status": "error", "error": err}
@@ -249,8 +277,11 @@ class SelfRAG:
             return {"status": "error", "error": f"could not read {p.name}: {e}"}
         if not content.strip():
             return {"status": "error", "error": f"no readable text in {p.name}"}
-        return self._upsert_chunks(str(p), label or p.name, "file", content,
-                                   p.stat().st_mtime, tags, auto_refresh)
+        res = self._upsert_chunks(str(p), label or p.name, "file", content,
+                                  p.stat().st_mtime, tags, auto_refresh)
+        if sync_engram and res.get("status") == "indexed":
+            res["engram_synced"] = self._try_engram_sync(res["label"], content, str(p))
+        return res
 
     def index_dir(self, path: str | Path, tags: str = "", max_files: int = 40,
                   extensions: set[str] | None = None, auto_refresh: bool = True) -> dict:
@@ -293,15 +324,49 @@ class SelfRAG:
             "chunks": total_chunks,
         }
 
-    def index_note(self, label: str, text: str, tags: str = "") -> dict:
+    def index_note(self, label: str, text: str, tags: str = "", sync_engram: bool = True) -> dict:
         lbl = (label or "").strip()
         if not lbl or not (text or "").strip():
             return {"status": "error", "error": "Provide both label and text to index a note."}
         slug = re.sub(r"[^a-z0-9_-]+", "-", lbl.lower()).strip("-")[:60] or "note"
-        return self._upsert_chunks(f"note://{slug}", lbl, "note", text, time.time(), tags, False)
+        source_key = f"note://{slug}"
+        res = self._upsert_chunks(source_key, lbl, "note", text, time.time(), tags, False)
+        if sync_engram and res.get("status") == "indexed":
+            res["engram_synced"] = self._try_engram_sync(lbl, text, source_key)
+        return res
 
-    def search(self, query: str, k: int = 5, tag: str = "") -> list[dict]:
-        """Hybrid vector + FTS5 BM25 search across all indexed sources."""
+    def _search_engram(self, query: str, n: int) -> list[dict]:
+        if not self.engram_search_fn:
+            return []
+        try:
+            hits = self.engram_search_fn(query, n)
+        except Exception:
+            return []
+        out = []
+        for h in hits or []:
+            if not isinstance(h, dict):
+                continue
+            # Never surface superseded memories as current facts.
+            if str(h.get("status") or "").upper() == "OUTDATED":
+                continue
+            text = str(h.get("text") or "").strip()
+            if not text:
+                continue
+            wing = h.get("wing") or "amy"
+            room = h.get("room") or "general"
+            out.append({
+                "origin": "engram",
+                "source_path": f"engram://{wing}/{room}/{h.get('id', '')}",
+                "label": f"engram:{wing}/{room}",
+                "tags": str(h.get("hall") or ""),
+                "chunk_idx": 0,
+                "score": round(float(h.get("score") or 0.0), 3),
+                "text": text,
+            })
+        return out
+
+    def search(self, query: str, k: int = 5, tag: str = "", include_engram: bool = True) -> list[dict]:
+        """Hybrid vector + FTS5 BM25 search across indexed local files AND Engram memory."""
         q = (query or "").strip()
         if not q:
             return []
@@ -318,15 +383,13 @@ class SelfRAG:
                     p for p, s in sources.items()
                     if tag_filter in (s.get("tags") or "").lower()
                 }
-                if not allowed_paths:
-                    return []
             else:
                 allowed_paths = set(sources.keys())
 
             # 1. FTS5 BM25 keyword scores
             bm25_scores: dict[int, float] = {}
             fts_q = _fts_query(q)
-            if fts_q:
+            if fts_q and allowed_paths:
                 try:
                     rows = conn.execute(
                         "SELECT chunk_id, source_path, bm25(chunks_fts) AS rank "
@@ -343,7 +406,7 @@ class SelfRAG:
             # 2. Vector cosine similarity scores (if embeddings are available)
             vec_scores: dict[int, float] = {}
             q_vec = None
-            if self.embed_fn:
+            if self.embed_fn and allowed_paths:
                 try:
                     raw_q = self.embed_fn(q)
                     if raw_q is not None:
@@ -368,42 +431,45 @@ class SelfRAG:
                         continue
 
             cand_ids = set(bm25_scores.keys()) | set(vec_scores.keys())
-            if not cand_ids:
-                return []
+            results = []
+            if cand_ids:
+                fused = []
+                for cid in cand_ids:
+                    vs = vec_scores.get(cid, 0.0)
+                    bs = bm25_scores.get(cid, 0.0)
+                    score = (0.65 * vs + 0.35 * bs) if vec_scores else bs
+                    fused.append((score, cid))
+                fused.sort(reverse=True)
+                top_ids = [cid for _, cid in fused[:k]]
+                score_map = dict((cid, sc) for sc, cid in fused[:k])
 
-            fused = []
-            for cid in cand_ids:
-                vs = vec_scores.get(cid, 0.0)
-                bs = bm25_scores.get(cid, 0.0)
-                score = (0.65 * vs + 0.35 * bs) if vec_scores else bs
-                fused.append((score, cid))
-            fused.sort(reverse=True)
-            top_ids = [cid for _, cid in fused[:k]]
-            score_map = dict((cid, sc) for sc, cid in fused[:k])
+                placeholders = ",".join("?" * len(top_ids))
+                chunk_rows = {
+                    int(r["id"]): dict(r)
+                    for r in conn.execute(
+                        f"SELECT id, source_path, chunk_idx, text FROM chunks WHERE id IN ({placeholders})",
+                        top_ids,
+                    ).fetchall()
+                }
+                for cid in top_ids:
+                    ch = chunk_rows.get(cid)
+                    if not ch:
+                        continue
+                    src = sources.get(ch["source_path"], {})
+                    results.append({
+                        "origin": "rag",
+                        "source_path": ch["source_path"],
+                        "label": src.get("label", ch["source_path"]),
+                        "tags": src.get("tags", ""),
+                        "chunk_idx": ch["chunk_idx"],
+                        "score": round(score_map[cid], 3),
+                        "text": ch["text"],
+                    })
 
-            placeholders = ",".join("?" * len(top_ids))
-            chunk_rows = {
-                int(r["id"]): dict(r)
-                for r in conn.execute(
-                    f"SELECT id, source_path, chunk_idx, text FROM chunks WHERE id IN ({placeholders})",
-                    top_ids,
-                ).fetchall()
-            }
-
-        results = []
-        for cid in top_ids:
-            ch = chunk_rows.get(cid)
-            if not ch:
-                continue
-            src = sources.get(ch["source_path"], {})
-            results.append({
-                "source_path": ch["source_path"],
-                "label": src.get("label", ch["source_path"]),
-                "tags": src.get("tags", ""),
-                "chunk_idx": ch["chunk_idx"],
-                "score": round(score_map[cid], 3),
-                "text": ch["text"],
-            })
+        if include_engram and not tag_filter:
+            results.extend(self._search_engram(q, n=k))
+            results.sort(key=lambda r: r.get("score", 0.0), reverse=True)
+            results = results[:k]
         return results
 
     def list_sources(self, tag: str = "") -> list[dict]:

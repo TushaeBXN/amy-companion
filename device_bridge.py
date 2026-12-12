@@ -38,6 +38,16 @@ def _emit(event: str, data: dict):
         pass
 
 
+def _diary(entry: str, tags: list[str]):
+    if os.environ.get("AMY_ENGRAM_DIARY", "1") == "0":
+        return
+    try:
+        import engram_bridge as _eb
+        _eb.diary_write(entry, tags=tags)
+    except Exception:
+        pass
+
+
 def verify_token(provided: str, client_host: str = "") -> bool:
     """Authenticate bridge requests. Requires AMY_BRIDGE_TOKEN remotely; allows loopback if unset."""
     expected = (os.environ.get("AMY_BRIDGE_TOKEN") or "").strip()
@@ -353,6 +363,7 @@ class DeviceBridge:
             )
             conn.commit()
         _emit("DeviceMessageReceived", {"id": mid, "from": src, "topic": top})
+        _diary(f"Device '{src}' sent bridge message ({top}): {body_str[:160]}", ["device_bridge", src])
         if wake:
             self._inject_wake_task(src, top)
         return {"ok": True, "id": mid, "status": "received", "ts": now}
