@@ -388,6 +388,11 @@ def _guarded_dispatch(name, args):
         if not any(to == addr or to.endswith(f"<{addr}>") for addr in EMAIL_WHITELIST):
             return (f"Blocked: '{to}' is not on the approved recipient list. "
                     f"Amy may only send email to known contacts.")
+    if name == "browse":
+        # Unattended background tasks stay strictly read-only by default so untrusted web pages
+        # can never trick background Amy into submitting forms or performing writes.
+        worker_mode = os.environ.get("AMY_WORKER_BROWSE_MODE", "read_only")
+        args = {**(args if isinstance(args, dict) else {}), "mode": worker_mode, "approved": False}
     try:
         return tools.dispatch(name, args, _memory)
     except tools.ToolError as e:

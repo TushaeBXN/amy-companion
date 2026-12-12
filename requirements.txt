@@ -4,6 +4,7 @@ piper-tts>=1.5.0
 ddgs>=7.0.0
 beautifulsoup4>=4.12.0
 requests>=2.31.0
+playwright>=1.45.0  # interactive browser (browse.py / browse_worker.py) — run `playwright install chromium`
 pypdf
 pyaudio>=0.2.14   # mic capture for /listen, /converse, and voice-mode barge-in — needs `brew install portaudio` first
 webrtcvad>=2.0.10  # voice-activity detection for the above

@@ -832,8 +832,11 @@ def _chat_turn(user_text: str, image_bytes: bytes | None = None,
                 "args": args if isinstance(args, dict) else str(args),
                 "result_snippet": str(result)[:200] if result else "",
             })
-            messages.append({"role": "tool", "content":
-                (worker._cap(str(result)) if result else "done") + f"\n[step {step} of {MAX_HOPS}]"})
+            _stuck_note = _turn_guard.browse_stuck(_logged_tool_calls) if name == "browse" else ""
+            _tool_body = (worker._cap(str(result)) if result else "done")
+            if _stuck_note and _stuck_note not in _tool_body:
+                _tool_body += f"\n[{_stuck_note}]"
+            messages.append({"role": "tool", "content": _tool_body + f"\n[step {step} of {MAX_HOPS}]"})
             history.append(messages[-1])
         if _wasted >= 3:
             _log(f"  … {who}: {_wasted} wasted calls in a row — ending the tool loop")

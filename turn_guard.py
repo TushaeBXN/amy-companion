@@ -10,7 +10,7 @@ META_TOOLS = {"wake_up", "engram_memory", "diary_read", "diary_write", "read_eve
 
 _FAILED = ("books:", "consult:", "study:", "anchor:", "read_pdf:", "browse:", "[tool_error]", "[already called",
            "not done", "unknown ", "error", "failed", "could not", "file not found", "no such", "no book",
-           "blocked", "that tool is only", "nothing ")
+           "blocked", "needs_approval", "that tool is only", "nothing ")
 _CLAIM = re.compile(r"\bI(?:'ve| have|'m| am)?\s+(?:just\s+|now\s+|already\s+)?(?:opened|read|reviewed|finished|completed|"
                     r"mapped(?: out)?|drafted|created|wrote|written|built|ran|tested|tried|looked (?:into|at|through)|"
                     r"scanned|identified|analy[sz]ed|studied|worked through|broke down|broken down|summari[sz]ed)\b", re.I)
@@ -34,6 +34,22 @@ def failed(result) -> bool:
 def real_work(calls: list) -> list:
     """Calls that did something and worked."""
     return [c for c in calls if c["name"] not in META_TOOLS and not failed(c.get("result_snippet"))]
+
+
+def browse_stuck(calls: list) -> str:
+    """Return a short redirection note when recent browse calls are looping or repeatedly blocked, else ''."""
+    browse_calls = [c for c in (calls or []) if c.get("name") == "browse"]
+    if not browse_calls:
+        return ""
+    last = str(browse_calls[-1].get("result_snippet") or "")
+    if "[STUCK_LOOP:" in last:
+        return ("Your last browse steps did not change the page. Try scroll, screenshot(annotate=True), "
+                "a different element, or report plainly to Brian where it got stuck.")
+    recent = browse_calls[-3:]
+    if len(recent) >= 3 and all(failed(c.get("result_snippet")) for c in recent):
+        return ("Three browse calls in a row failed or were blocked. Stop retrying the same step and "
+                "tell Brian plainly what was blocked or ask for approval if NEEDS_APPROVAL was returned.")
+    return ""
 
 
 def work_summary(calls: list, limit: int = 12) -> str:

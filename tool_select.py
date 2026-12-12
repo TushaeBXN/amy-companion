@@ -24,7 +24,7 @@ GROUPS = {
               r"workbench|project|deliverable|syntax|bug|fix|build|github|look at|review"),
     "web": ({"browse", "research_current", "read_feed", "books", "search_books"},
             r"browse|website|web ?page|site|link|url|http|news|feed|latest|today|current|research|book|read about|"
-            r"look up|find out|google"),
+            r"look up|find out|google|click|scroll|fill|form|screenshot|tab"),
     "mail_cal": ({"check_email", "send_email", "check_calendar", "manage_channels"},
                  r"e-?mail|inbox|mail|calendar|schedule|meeting|appointment|event|remind|channel"),
     "social": ({"moltbook_check_in", "moltbook_post", "moltbook_engage", "moltbook_verify"},
