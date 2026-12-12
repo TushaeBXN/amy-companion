@@ -8,7 +8,8 @@ import re
 META_TOOLS = {"wake_up", "engram_memory", "diary_read", "diary_write", "read_event_log", "system_status",
               "moltbook_check_in", "read_skill", "view_get", "view_set", "task_list", "list_work", "self_metrics"}
 
-_FAILED = ("books:", "consult:", "study:", "anchor:", "read_pdf:", "browse:", "[tool_error]", "[already called",
+_FAILED = ("books:", "consult:", "study:", "anchor:", "read_pdf:", "browse:", "schedule_task:",
+           "rag_index:", "device_bridge:", "[tool_error]", "[already called",
            "not done", "unknown ", "error", "failed", "could not", "file not found", "no such", "no book",
            "blocked", "needs_approval", "that tool is only", "nothing ")
 _CLAIM = re.compile(r"\bI(?:'ve| have|'m| am)?\s+(?:just\s+|now\s+|already\s+)?(?:opened|read|reviewed|finished|completed|"

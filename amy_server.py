@@ -608,6 +608,109 @@ async def agent_inbox():
     return JSONResponse({"messages": _ac.get_inbox(unread_only=False, limit=50)})
 
 
+def _bridge_auth(request: Request) -> bool:
+    import device_bridge as _db
+    token = request.headers.get("x-amy-bridge-token", "")
+    if not token:
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            token = auth[7:].strip()
+    host = request.client.host if request.client else ""
+    return _db.verify_token(token, host)
+
+
+@app.post("/bridge/register")
+async def bridge_register(request: Request):
+    """Register or heartbeat a companion device (MacBook, phone, GB10, etc.)."""
+    if not _bridge_auth(request):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    import device_bridge as _db
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"error": "invalid_json"}, status_code=400)
+    res = _db.get_default().register_device(
+        name=str(body.get("name", "")),
+        endpoint=str(body.get("endpoint", "")),
+        capabilities=str(body.get("capabilities", "")),
+        meta=body.get("meta") if isinstance(body.get("meta"), dict) else {},
+    )
+    return JSONResponse(res, status_code=200 if res.get("ok") else 400)
+
+
+@app.post("/bridge/send")
+async def bridge_send(request: Request):
+    """Receive an async cross-device message addressed to Amy (or relay to another device)."""
+    if not _bridge_auth(request):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    import device_bridge as _db
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"error": "invalid_json"}, status_code=400)
+    payload = body.get("payload")
+    if payload in (None, ""):
+        return JSONResponse({"error": "payload is required"}, status_code=400)
+    bridge = _db.get_default()
+    to_dev = str(body.get("to_device") or bridge.local_device).strip()
+    if to_dev != bridge.local_device:
+        res = bridge.send(
+            to_device=to_dev,
+            topic=str(body.get("topic", "message")),
+            payload=payload,
+            from_device=str(body.get("from_device", "remote")),
+            reply_to=str(body.get("reply_to", "")),
+        )
+    else:
+        res = bridge.receive(
+            from_device=str(body.get("from_device", "remote")),
+            topic=str(body.get("topic", "message")),
+            payload=payload,
+            to_device=to_dev,
+            reply_to=str(body.get("reply_to", "")),
+            wake=bool(body.get("wake", True)),
+        )
+    return JSONResponse(res, status_code=200 if res.get("ok") else 400)
+
+
+@app.get("/bridge/pull/{device}")
+async def bridge_pull(device: str, request: Request, limit: int = 10):
+    """Pull queued outbound messages for a device (supports sleeping/NAT-ed clients)."""
+    if not _bridge_auth(request):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    import device_bridge as _db
+    msgs = _db.get_default().pull(device, limit=limit)
+    return JSONResponse({"device": device, "messages": msgs})
+
+
+@app.post("/bridge/ack/{msg_id}")
+async def bridge_ack(msg_id: str, request: Request):
+    """Acknowledge a delivered message, optionally attaching an async reply payload."""
+    if not _bridge_auth(request):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    import device_bridge as _db
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    res = _db.get_default().ack(
+        msg_id,
+        reply_payload=body.get("reply") if isinstance(body, dict) else None,
+        from_device=str(body.get("from_device", "")) if isinstance(body, dict) else "",
+    )
+    return JSONResponse(res, status_code=200 if res.get("ok") else 404)
+
+
+@app.get("/bridge/devices")
+async def bridge_devices(request: Request):
+    """List registered devices and cross-device queue status."""
+    if not _bridge_auth(request):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    import device_bridge as _db
+    bridge = _db.get_default()
+    return JSONResponse({"status": bridge.status(), "devices": bridge.list_devices()})
+
+
 @app.get("/knowledge")
 async def knowledge():
     """List all ingested PDF sources."""

@@ -1445,6 +1445,97 @@ _BASE_TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "schedule_task",
+            "description": (
+                "Proactively schedule, inspect, pause, resume, or remove your own background tasks "
+                "(e.g., follow-up research in 30 minutes, recurring workbench checks every N hours, "
+                "daily/weekday routines at HH:MM, or idle-time maintenance). You can only edit or "
+                "remove your own amy-* tasks, never Brian's system tasks."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["add", "list", "pause", "resume", "remove"],
+                        "description": "add=schedule a task, list=view tasks, pause/resume/remove=manage an amy-* task",
+                    },
+                    "prompt": {"type": "string", "description": "What the scheduled task should do (action=add)."},
+                    "title": {"type": "string", "description": "Short human-readable label (action=add)."},
+                    "in_minutes": {"type": "number", "description": "Run once after N minutes (1..43200)."},
+                    "every_hours": {"type": "number", "description": "Run repeatedly every N hours (1..720)."},
+                    "at": {"type": "string", "description": "Run at 24-hour HH:MM (e.g. '09:30')."},
+                    "on": {"type": "string", "description": "Day selector for 'at': daily, weekdays, or mon..sun."},
+                    "when_idle": {"type": "boolean", "description": "Run only during idle windows."},
+                    "task_id": {"type": "string", "description": "ID of an amy-* task (pause/resume/remove)."},
+                    "include_all": {"type": "boolean", "description": "Include system tasks in list (default false)."},
+                },
+                "required": ["action"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "rag_index",
+            "description": (
+                "Self-directed hybrid RAG index (SQLite FTS5 + Ollama embeddings). Choose local files, "
+                "codebases, workbench docs, PDFs, or research notes to index and search later. Tracked "
+                "files auto-refresh during idle ticks when modified on disk."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["index_file", "index_dir", "index_note", "search", "list", "remove", "refresh"],
+                        "description": "Manage or query your personal RAG index.",
+                    },
+                    "path": {"type": "string", "description": "Local file or directory path (index_file/index_dir/remove)."},
+                    "label": {"type": "string", "description": "Friendly name (index_file/index_note/remove)."},
+                    "text": {"type": "string", "description": "Note body to index (action=index_note)."},
+                    "query": {"type": "string", "description": "Search query (action=search)."},
+                    "tags": {"type": "string", "description": "Comma-separated tags to attach or filter by."},
+                    "k": {"type": "integer", "description": "Number of search hits (default 5, max 20)."},
+                    "max_files": {"type": "integer", "description": "Max files to scan (index_dir/refresh)."},
+                    "auto_refresh": {"type": "boolean", "description": "Auto re-index file on idle changes (default true)."},
+                },
+                "required": ["action"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "device_bridge",
+            "description": (
+                "Asynchronous cross-device messaging bridge for coordinating with Brian's other machines "
+                "and devices (e.g. Intel MacBook Pro, phone, GB10) via push webhooks or pull/ack queues. "
+                "Use register, devices, send, inbox, reply, flush, or status."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["register", "devices", "send", "inbox", "reply", "status", "flush"],
+                        "description": "Bridge operation.",
+                    },
+                    "device": {"type": "string", "description": "Target or device name (e.g. 'macbook-pro', 'phone')."},
+                    "endpoint": {"type": "string", "description": "Optional HTTP push URL when registering a device."},
+                    "capabilities": {"type": "string", "description": "Comma-separated device capabilities."},
+                    "topic": {"type": "string", "description": "Short topic/subject for the message."},
+                    "payload": {"type": "string", "description": "Message text or JSON payload to send/reply."},
+                    "msg_id": {"type": "string", "description": "Inbound message ID to reply to (action=reply)."},
+                    "unread_only": {"type": "boolean", "description": "Only show unread inbox items (default true)."},
+                },
+                "required": ["action"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "consult",
             "description": (
                 "Ask a stronger model for help when you're stuck, especially for code. model formats: "
@@ -3228,6 +3319,149 @@ def dispatch(name, args, memory=None):
             return _br.call(**cmd)
         except _br.BrowseError as e:
             return f"browse: {e}"
+
+    if name == "schedule_task":
+        import proactive_scheduler as _ps
+        act = str(args.get("action") or "list").strip().lower()
+        print(f"  [schedule_task] {act} {args.get('task_id') or args.get('title') or ''}")
+        if act == "list":
+            return _ps.list_tasks(include_all=bool(args.get("include_all", False)))
+        if act == "add":
+            ok, msg = _ps.add_task(
+                prompt=str(args.get("prompt") or ""),
+                title=str(args.get("title") or ""),
+                in_minutes=args.get("in_minutes"),
+                every_hours=args.get("every_hours"),
+                at=args.get("at"),
+                on=str(args.get("on") or "daily"),
+                when_idle=bool(args.get("when_idle", False)),
+            )
+            return msg if ok else f"schedule_task: {msg}"
+        if act in ("pause", "resume"):
+            ok, msg = _ps.set_enabled(str(args.get("task_id") or ""), enabled=(act == "resume"))
+            return msg if ok else f"schedule_task: {msg}"
+        if act == "remove":
+            ok, msg = _ps.remove_task(str(args.get("task_id") or ""))
+            return msg if ok else f"schedule_task: {msg}"
+        return f"schedule_task: unknown action '{act}'"
+
+    if name == "rag_index":
+        import self_rag as _srag
+        rag = _srag.get_default()
+        act = str(args.get("action") or "list").strip().lower()
+        print(f"  [rag_index] {act} {args.get('path') or args.get('label') or args.get('query') or ''}")
+        if act == "index_file":
+            res = rag.index_file(str(args.get("path") or ""), label=str(args.get("label") or ""),
+                                 tags=str(args.get("tags") or ""),
+                                 auto_refresh=bool(args.get("auto_refresh", True)))
+            if res["status"] == "error":
+                return f"rag_index: {res['error']}"
+            return f"RAG {res['status']}: '{res['label']}' ({res['chunks']} chunks)."
+        if act == "index_dir":
+            res = rag.index_dir(str(args.get("path") or ""), tags=str(args.get("tags") or ""),
+                                max_files=int(args.get("max_files") or 40),
+                                auto_refresh=bool(args.get("auto_refresh", True)))
+            if res["status"] == "error":
+                return f"rag_index: {res['error']}"
+            return (f"RAG indexed dir {res['dir']}: {res['indexed']} updated ({res['chunks']} chunks), "
+                    f"{res['unchanged']} unchanged, {res['skipped']} skipped.")
+        if act == "index_note":
+            res = rag.index_note(str(args.get("label") or ""), str(args.get("text") or ""),
+                                 tags=str(args.get("tags") or ""))
+            if res["status"] == "error":
+                return f"rag_index: {res['error']}"
+            return f"RAG note {res['status']}: '{res['label']}' ({res['chunks']} chunks)."
+        if act == "search":
+            hits = rag.search(str(args.get("query") or ""), k=int(args.get("k") or 5),
+                              tag=str(args.get("tags") or ""))
+            if not hits:
+                return "No matching chunks in RAG index."
+            lines = [f"RAG search results ({len(hits)}):"]
+            for i, h in enumerate(hits, 1):
+                tag_s = f" [{h['tags']}]" if h.get("tags") else ""
+                lines.append(f"[{i}] {h['label']}{tag_s} (score={h['score']}):\n{h['text'][:500]}")
+            return "\n\n".join(lines)
+        if act == "list":
+            srcs = rag.list_sources(tag=str(args.get("tags") or ""))
+            if not srcs:
+                return "RAG index is empty."
+            lines = [f"RAG indexed sources ({len(srcs)}):"]
+            for s in srcs[:40]:
+                tag_s = f" [{s['tags']}]" if s.get("tags") else ""
+                lines.append(f"- {s['label']}{tag_s} ({s['chunk_count']} chunks, {s['kind']}) -> {s['path']}")
+            return "\n".join(lines)
+        if act == "remove":
+            ok, msg = rag.remove_source(str(args.get("path") or args.get("label") or ""))
+            return msg if ok else f"rag_index: {msg}"
+        if act == "refresh":
+            r = rag.refresh_stale(max_files=int(args.get("max_files") or 10))
+            return f"RAG refresh checked {r['checked']} file(s): {r['updated']} updated, {r['removed']} removed."
+        return f"rag_index: unknown action '{act}'"
+
+    if name == "device_bridge":
+        import device_bridge as _dbridge
+        bridge = _dbridge.get_default()
+        act = str(args.get("action") or "status").strip().lower()
+        print(f"  [device_bridge] {act} {args.get('device') or args.get('msg_id') or ''}")
+        if act == "register":
+            res = bridge.register_device(
+                name=str(args.get("device") or ""),
+                endpoint=str(args.get("endpoint") or ""),
+                capabilities=str(args.get("capabilities") or ""),
+            )
+            return (f"Registered device '{res['device']}'." if res.get("ok")
+                    else f"device_bridge: {res.get('error')}")
+        if act == "devices":
+            devs = bridge.list_devices()
+            if not devs:
+                return "No devices registered yet."
+            lines = ["Registered devices:"]
+            for d in devs:
+                mode = d["endpoint"] or "pull-queue"
+                caps = f" ({d['capabilities']})" if d.get("capabilities") else ""
+                lines.append(f"- {d['name']}{caps} [{mode}] last_seen={d['last_seen']}")
+            return "\n".join(lines)
+        if act == "send":
+            res = bridge.send(
+                to_device=str(args.get("device") or ""),
+                topic=str(args.get("topic") or "message"),
+                payload=str(args.get("payload") or ""),
+            )
+            return (f"Queued message {res['id']} -> {res['to_device']} ({res['delivery']}): {res['topic']}"
+                    if res.get("ok") else f"device_bridge: {res.get('error')}")
+        if act == "inbox":
+            msgs = bridge.inbox(unread_only=bool(args.get("unread_only", True)),
+                                from_device=str(args.get("device") or ""))
+            if not msgs:
+                return "No cross-device inbox messages."
+            lines = [f"Device bridge inbox ({len(msgs)}):"]
+            for m in msgs:
+                lines.append(f"- [{m['id']}] from {m['from_device']} ({m['topic']}, {m['status']}): {m['payload'][:300]}")
+            return "\n".join(lines)
+        if act == "reply":
+            mid = str(args.get("msg_id") or "").strip()
+            inbox_msgs = bridge.inbox(unread_only=False, limit=50)
+            orig = next((m for m in inbox_msgs if m["id"] == mid), None)
+            if not orig:
+                return f"device_bridge: no inbound message '{mid}' found."
+            bridge.mark_read(mid)
+            res = bridge.send(
+                to_device=orig["from_device"],
+                topic=f"re:{orig['topic']}",
+                payload=str(args.get("payload") or ""),
+                reply_to=mid,
+            )
+            return (f"Replied ({res['id']}) to {orig['from_device']} on '{orig['topic']}'."
+                    if res.get("ok") else f"device_bridge: {res.get('error')}")
+        if act == "flush":
+            fl = bridge.flush_outbox()
+            return f"Bridge outbox flush: {fl['attempted']} attempted, {fl['delivered']} delivered, {fl['failed']} failed."
+        if act == "status":
+            st = bridge.status()
+            return (f"Bridge ({st['local_device']}): {st['devices']} device(s), "
+                    f"{st['unread_inbox']} unread inbox, {st['queued_outbox']} queued outbox, "
+                    f"{st['failed_outbox']} failed.")
+        return f"device_bridge: unknown action '{act}'"
 
     if name == "consult":
         import consult as _co

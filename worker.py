@@ -77,8 +77,9 @@ ALLOWED_TOOLS = {
     "tiktok_search",
     # Email: guardrails enforced in _guarded_dispatch (whitelist + quiet hours)
     "check_email", "send_email",
-    # Agent-to-agent communication
+    # Agent-to-agent & cross-device coordination
     "agent_check_inbox", "agent_reply_to", "agent_send_message", "get_my_endpoint",
+    "schedule_task", "rag_index", "device_bridge",
     # Chat only sends a trimmed tool list now (tools.chat_tools()); these stay reachable through
     # a goal when Brian asks for them as a task, even though the live chat turn no longer sees them.
     "scan_channels", "delegate", "execute_gig",
@@ -304,23 +305,8 @@ def _send(text, chat=None):
 # ── scheduling ───────────────────────────────────────────────────────────────
 
 def _is_due(task, last, now):
-    if task.get("enabled") is False:
-        return False
-    if task.get("once"):
-        return not last
-    if task.get("every_hours"):
-        return not last or now.timestamp() - last >= task["every_hours"] * 3600
-    if task.get("at"):
-        on = task.get("on", "daily")
-        if on != "daily" and _WEEKDAYS[now.weekday()] != on:
-            return False
-        skip_on = task.get("skip_on")
-        if skip_on and _WEEKDAYS[now.weekday()] == skip_on:
-            return False
-        hh, mm = map(int, task["at"].split(":"))
-        slot = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
-        return now >= slot and (not last or last < slot.timestamp())
-    return False
+    import proactive_scheduler as _ps
+    return _ps.is_due(task, last, now)
 
 
 def _quiet(now):
@@ -1904,8 +1890,10 @@ def _heartbeat_decision() -> str:
     return "idle"
 
 
-_KW_EVERY    = 5    # scan ai-knowledge every N ticks (~5 min)
-_WORLD_EVERY = 12   # fetch world headlines every N ticks (~12 min)
+_KW_EVERY     = 5    # scan ai-knowledge every N ticks (~5 min)
+_WORLD_EVERY  = 12   # fetch world headlines every N ticks (~12 min)
+_RAG_EVERY    = 10   # refresh stale self-directed RAG files every N ticks (~10 min)
+_BRIDGE_EVERY = 3    # flush cross-device async outbox every N ticks (~3 min)
 
 def _loop():
     _schedule_next_spont()
@@ -1919,6 +1907,26 @@ def _loop():
                 new, upd, chunks = _kw.scan_and_ingest()
                 if new + upd:
                     print(f"  [watcher] {new} new, {upd} updated, {chunks} chunks indexed", flush=True)
+
+            # Self-directed RAG incremental refresh — skipped while heavy jobs hold memory
+            if tick % _RAG_EVERY == 0 and not heavy_job.held():
+                try:
+                    import self_rag as _srag
+                    r = _srag.get_default().refresh_stale(max_files=5)
+                    if r["updated"] + r["removed"]:
+                        print(f"  [rag] refreshed {r['updated']} file(s), pruned {r['removed']}", flush=True)
+                except Exception as _re:
+                    print(f"  [rag] refresh error: {_re}", flush=True)
+
+            # Async cross-device bridge outbox retry flush
+            if tick % _BRIDGE_EVERY == 0:
+                try:
+                    import device_bridge as _dbridge
+                    fl = _dbridge.get_default().flush_outbox(limit=10)
+                    if fl["delivered"]:
+                        print(f"  [bridge] delivered {fl['delivered']} queued message(s)", flush=True)
+                except Exception as _be:
+                    print(f"  [bridge] flush error: {_be}", flush=True)
 
             # World observation — fetch headlines every _WORLD_EVERY ticks
             if _world and tick % _WORLD_EVERY == 0:

@@ -19,9 +19,9 @@ GROUPS = {
                r"remember|recall|memor|forgot|forget|last time|earlier|we (talked|discussed)|before|what did|did i|"
                r"told you|you said|history|yesterday|last (week|night)"),
     "files": ({"read_file", "write_file", "list_files", "read_pdf", "write_knowledge_file", "read_deliverable",
-               "list_work", "check_syntax", "git_status", "git_commit", "git_push", "github_read"},
+               "list_work", "check_syntax", "git_status", "git_commit", "git_push", "github_read", "rag_index"},
               r"file|folder|director|read|open|pdf|document|save|write|edit|code|script|repo|git|commit|push|branch|"
-              r"workbench|project|deliverable|syntax|bug|fix|build|github|look at|review"),
+              r"workbench|project|deliverable|syntax|bug|fix|build|github|look at|review|index|rag|codebase"),
     "web": ({"browse", "research_current", "read_feed", "books", "search_books"},
             r"browse|website|web ?page|site|link|url|http|news|feed|latest|today|current|research|book|read about|"
             r"look up|find out|google|click|scroll|fill|form|screenshot|tab"),
@@ -30,9 +30,11 @@ GROUPS = {
     "social": ({"moltbook_check_in", "moltbook_post", "moltbook_engage", "moltbook_verify"},
                r"moltbook|post|social|feed|notification|reply to"),
     "goals": ({"add_goal", "complete_goal", "create_autonomous_goal", "list_autonomous_goals",
-               "update_autonomous_goal", "task_list", "task_complete", "fund_status", "fund_update"},
+               "update_autonomous_goal", "task_list", "task_complete", "fund_status", "fund_update", "schedule_task"},
               r"goal|task|todo|to-do|job|queue|plan|project|fund|gb10|budget|money|income|working on|status|progress|"
-              r"background|overnight|later"),
+              r"background|overnight|later|schedule|recurring|hourly|daily|every|cron|remind"),
+    "devices": ({"device_bridge"},
+                r"device|bridge|macbook|laptop|phone|iphone|ipad|sync|cross[- ]device|other machine|hand ?off|remote"),
     "self": ({"self_improve", "self_metrics", "update_persona", "anchor", "study", "read_ai_reference", "read_skill",
               "prune_memory", "system_status", "read_event_log", "consult", "journal_entry", "read_journal"},
              r"yourself|your (own )?(code|persona|prompt|memory|rules|model|tools?|logs?)|learn|study|improve|anchor|"
