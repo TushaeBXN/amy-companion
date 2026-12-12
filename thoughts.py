@@ -261,6 +261,11 @@ class ThoughtBuffer:
             with open(LOG_PATH, "a") as f:
                 f.write(f"[thought @ {time.strftime('%H:%M:%S', time.localtime(ts))}] "
                         f"{text}\n---\n")
+            try:
+                import workbench_bridge as _wb
+                _wb.log_thought(text=text, trigger="income" if is_income else "idle")
+            except Exception:
+                pass
         except Exception:
             pass
 

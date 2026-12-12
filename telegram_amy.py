@@ -941,6 +941,21 @@ def _chat_turn(user_text: str, image_bytes: bytes | None = None,
                 if msg:
                     msg = dict(_msg_to_dict(msg), content=_reply_text)
                     history[-1] = msg
+            _tg_note = _turn_guard.truth_guard_note(_reply_text, context_ref=f"telegram:{who}")
+            if _tg_note:
+                _log("  [truth_guard] flagged hard boundary hit")
+                _reply_text += _tg_note
+            try:
+                import workbench_bridge as _wb
+                _wb.log_turn(
+                    brian_msg=user_text,
+                    amy_reply=_reply_text,
+                    tools_used=[c["name"] for c in _logged_tool_calls],
+                    register="telegram",
+                    context_ref=f"telegram:{who}",
+                )
+            except Exception:
+                pass
             _unfinished = (msg is not None and bool(_turn_guard.real_work(_logged_tool_calls)) is False
                            and _turn_guard.is_task_request(user_text)
                            and (_turn_guard.asks_to_continue(_reply_text) or _turn_guard.is_continue_word(user_text)))

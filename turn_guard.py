@@ -190,10 +190,30 @@ def verify_prompt(reply: str, calls: list) -> str:
     problems = claim_problems(reply, calls)
     if not problems:
         return ""
+    try:
+        import workbench_bridge as _wb
+        _wb.log_repair("unbacked_claim", reply, " ".join(problems), detected_by="turn_guard")
+    except Exception:
+        pass
     return ("[Before this goes to Brian, verify it. " + " ".join(problems) + "\n" + work_summary(calls) + "\n"
             "Check each claim in your reply against those results. If something didn't happen, either do it now "
             "with a real tool call, or rewrite your reply to say plainly what failed or wasn't done. If code output "
             "is wrong for what the code should do, say so. Don't claim anything the results don't show.]")
+
+
+def truth_guard_note(reply: str, context_ref: str = "") -> str:
+    """Run workbench truth_guard on a reply, log all hits to human_feel_log, and return a short
+    boundary note only for hard axiom or persona_limit hits (softeners/advocacy are logged only)."""
+    try:
+        import workbench_bridge as _wb
+        hits = _wb.check_truth_guard(reply, context_ref=context_ref or None)
+    except Exception:
+        return ""
+    hard = [h for h in hits if h.get("category") in ("axiom", "persona_limit")]
+    if not hard:
+        return ""
+    labels = ", ".join(f"{h['category']} ({h['trigger']})" for h in hard[:2])
+    return f"\n\n(Integrity check: flagged {labels} per workbench boundary spec.)"
 
 
 def success_spot_check(text: str, calls: list) -> str:
@@ -516,7 +536,14 @@ def trim_trailing_question(reply: str, user_text: str, calls: list) -> str:
     if not (is_q or _CLOSING_OFFER.match(last)):
         return reply
     kept = " ".join(parts[:-1]).rstrip()
-    return kept if len(kept) >= 40 and not kept.endswith(":") else reply
+    if len(kept) >= 40 and not kept.endswith(":"):
+        try:
+            import workbench_bridge as _wb
+            _wb.log_restraint(reply, kept, edit_type="trim_trailing_question")
+        except Exception:
+            pass
+        return kept
+    return reply
 
 
 _WAITS = re.compile(r"(?i)(?:i'?ll|i will|i'?m going to|i can|i'?ll just|i'?ll simply)\s+(?:just\s+)?wait\b|"
@@ -574,6 +601,12 @@ def drop_repeats(reply: str, previous: str = "") -> str:
             seen.add(k)
         kept.append(p.strip())
     out = "\n\n".join(kept)
+    if out.strip() and out != reply.strip():
+        try:
+            import workbench_bridge as _wb
+            _wb.log_restraint(reply, out, edit_type="drop_repeats")
+        except Exception:
+            pass
     return out if out.strip() else reply
 
 

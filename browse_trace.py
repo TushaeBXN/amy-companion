@@ -66,6 +66,8 @@ def sanitize_cmd(cmd: dict) -> dict:
 def record_step(session_id: str, mode: str, cmd: dict, ok: bool, result: str,
                 secs: float, state_sig: str = "", workbench: Path | None = None) -> dict | None:
     """Append one sanitized browser step to the workbench JSONL log. Never raises."""
+    if workbench is None and os.environ.get("PYTEST_CURRENT_TEST"):
+        return None
     try:
         path = trace_path(workbench)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -93,7 +95,7 @@ def record_step(session_id: str, mode: str, cmd: dict, ok: bool, result: str,
 
 
 def record_restraint(reason: str, url: str = "", workbench: Path | None = None) -> bool:
-    """Best-effort bridge into amy-workbench/human_feel_log.py for restraint events."""
+    """Mirror browse NEEDS_APPROVAL pauses into amy-workbench/human_feel_log.py."""
     try:
         wb = workbench or _workbench_dir()
         hfl_file = wb / "human_feel_log.py"
@@ -103,14 +105,31 @@ def record_restraint(reason: str, url: str = "", workbench: Path | None = None) 
         if wb_str not in sys.path:
             sys.path.insert(0, wb_str)
         import human_feel_log as hfl  # type: ignore
-        for fn_name in ("log_restraint", "log_event", "record"):
-            fn = getattr(hfl, fn_name, None)
-            if callable(fn):
+        if os.environ.get("AMY_HF_DB"):
+            hfl.HF_DB = Path(os.environ["AMY_HF_DB"])
+        fn = getattr(hfl, "log_restraint", None)
+        if callable(fn):
+            try:
+                # Matches amy-workbench/human_feel_log.py signature:
+                # log_restraint(original_draft, final_reply, edit_type, context_ref=None)
+                fn(
+                    original_draft=str(reason or "")[:300],
+                    final_reply="NEEDS_APPROVAL pause (awaiting Brian)",
+                    edit_type="browse_approval_gate",
+                    context_ref=str(url or "")[:200] or None,
+                )
+                return True
+            except TypeError:
                 try:
-                    if fn_name == "log_restraint":
-                        fn(reason=reason[:300], context=url[:200], source="browse")
-                    else:
-                        fn("restraint", {"reason": reason[:300], "url": url[:200], "source": "browse"})
+                    fn(reason=str(reason or "")[:300], context=str(url or "")[:200], source="browse")
+                    return True
+                except TypeError:
+                    pass
+        for fn_name in ("log_event", "record"):
+            alt = getattr(hfl, fn_name, None)
+            if callable(alt):
+                try:
+                    alt("restraint", {"reason": str(reason or "")[:300], "url": str(url or "")[:200], "source": "browse"})
                     return True
                 except TypeError:
                     continue
