@@ -389,8 +389,9 @@ def _guarded_dispatch(name, args):
             return (f"Blocked: '{to}' is not on the approved recipient list. "
                     f"Amy may only send email to known contacts.")
     if name == "browse":
-        # Unattended background tasks stay strictly read-only by default so untrusted web pages
-        # can never trick background Amy into submitting forms or performing writes.
+        # Unattended background tasks stay strictly read-only by default and can never self-approve.
+        if isinstance(args, dict) and str(args.get("action") or "").lower() == "approve":
+            return "Blocked: background worker tasks cannot approve browser writes without Brian."
         worker_mode = os.environ.get("AMY_WORKER_BROWSE_MODE", "read_only")
         args = {**(args if isinstance(args, dict) else {}), "mode": worker_mode, "approved": False}
     try:

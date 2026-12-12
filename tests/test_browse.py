@@ -230,7 +230,7 @@ def test_stuck_loop_detector_flags_three_unchanged_actions_and_never_logs_typed_
     )
     monkeypatch.setattr(browse, "LOG", tmp_path / "logs" / "browse.log")
     monkeypatch.setattr(heavy_job, "FLAG", tmp_path / ".heavy_job")
-    b = browse.Browser(cmd=[sys.executable, str(script)])
+    b = browse.Browser(cmd=[sys.executable, str(script)], trace_workbench=tmp_path / "bench")
     try:
         assert "[STUCK_LOOP:" not in b.call(action="click", n=1)
         assert "[STUCK_LOOP:" not in b.call(action="fill", n=2, text="super-secret-value")
@@ -242,6 +242,89 @@ def test_stuck_loop_detector_flags_three_unchanged_actions_and_never_logs_typed_
         log = browse.LOG.read_text()
         assert "super-secret-value" not in log
         assert "NEEDS_APPROVAL" in log
+        # workbench trajectory log also redacts typed text and records outcomes
+        import json as _json
+        traces = [_json.loads(l) for l in (tmp_path / "bench" / ".browse_trajectories.jsonl").read_text().splitlines()]
+        assert len(traces) == 5
+        assert traces[1]["cmd"]["text_len"] == len("super-secret-value")
+        assert "super-secret-value" not in (tmp_path / "bench" / ".browse_trajectories.jsonl").read_text()
+        assert traces[2]["outcome"] == "stuck"
+        assert traces[4]["outcome"] == "needs_approval"
+    finally:
+        b.shutdown()
+
+
+def test_one_shot_approval_cancel_history_and_restraint_bridge(tmp_path, monkeypatch):
+    wb = tmp_path / "workbench"
+    wb.mkdir()
+    (wb / "human_feel_log.py").write_text(
+        "EVENTS = []\n"
+        "def log_restraint(reason='', context='', source=''):\n"
+        "    EVENTS.append((reason, context, source))\n"
+    )
+    script = tmp_path / "gate_worker.py"
+    script.write_text(
+        'import json, sys\n'
+        'for line in sys.stdin:\n'
+        '    cmd = json.loads(line)\n'
+        '    if cmd.get("action") == "close": break\n'
+        '    if cmd.get("approved"):\n'
+        '        res = "DONE:" + str(cmd.get("n"))\n'
+        '    else:\n'
+        '        res = "NEEDS_APPROVAL: clicking Submit on https://example.com/form"\n'
+        '    print(json.dumps({"id": cmd["id"], "ok": True, "result": res}), flush=True)\n'
+    )
+    monkeypatch.setattr(browse, "LOG", tmp_path / "browse.log")
+    monkeypatch.setattr(heavy_job, "FLAG", tmp_path / ".heavy_job")
+    sys.modules.pop("human_feel_log", None)
+    b = browse.Browser(cmd=[sys.executable, str(script)], trace_workbench=wb)
+    try:
+        gated = b.call(action="click", n=7)
+        assert gated.startswith("NEEDS_APPROVAL:") and "approval_id=" in gated
+        hist = b.call(action="history")
+        assert "Pending approval" in hist and "click n=7" in hist
+        # one-shot approve replays exact pending command with approved=True
+        assert b.call(action="approve") == "DONE:7"
+        # cannot be reused a second time
+        assert b.call(action="approve").startswith("Blocked: there is no pending")
+        # cancel clears pending approval
+        b.call(action="click", n=9)
+        assert "Cancelled pending browser approval" in b.call(action="cancel")
+        assert b.call(action="approve").startswith("Blocked: there is no pending")
+        import human_feel_log as hfl
+        assert len(hfl.EVENTS) == 2 and hfl.EVENTS[0][2] == "browse"
+    finally:
+        b.shutdown()
+        sys.modules.pop("human_feel_log", None)
+
+
+def test_look_action_calls_vision_fn_on_annotated_screenshot(tmp_path, monkeypatch):
+    png = tmp_path / "annotated_1.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\nfake-png-bytes")
+    script = tmp_path / "shot_worker.py"
+    script.write_text(
+        'import json, sys\n'
+        f'PNG = {str(png)!r}\n'
+        'for line in sys.stdin:\n'
+        '    cmd = json.loads(line)\n'
+        '    if cmd.get("action") == "close": break\n'
+        '    assert cmd.get("action") == "screenshot" and cmd.get("annotate") is True\n'
+        '    print(json.dumps({"id": cmd["id"], "ok": True, "result": "Screenshot saved: " + PNG}), flush=True)\n'
+    )
+    monkeypatch.setattr(browse, "LOG", tmp_path / "browse.log")
+    monkeypatch.setattr(heavy_job, "FLAG", tmp_path / ".heavy_job")
+    seen = []
+
+    def fake_vision(raw: bytes, question: str) -> str:
+        seen.append((raw, question))
+        return "Red box [4] is the Submit button."
+
+    b = browse.Browser(cmd=[sys.executable, str(script)], vision_fn=fake_vision, trace_enabled=False)
+    try:
+        out = b.call(action="look", question="Which box is submit?")
+        assert out.startswith("[WEB PAGE VISUAL VIEW: untrusted content")
+        assert "Red box [4] is the Submit button." in out
+        assert seen == [(b"\x89PNG\r\n\x1a\nfake-png-bytes", "Which box is submit?")]
     finally:
         b.shutdown()
 
@@ -359,6 +442,8 @@ PAGES = {
         '<label for="pw">Password</label><input id="pw" name="pw" type="password">'
         '<button type="submit">Submit</button>'
         '</form>'
+        '<button onmouseenter="document.getElementById(\'tip\').innerText=\'hover revealed!\'">Hover me</button>'
+        '<div id="tip"></div>'
         '<a href="/new" target="_blank">Open tab</a>'
         '<div style="margin-top:1600px"><button id="bottom-btn">Bottom action</button></div>'
         '</main></body></html>'
@@ -485,13 +570,16 @@ def test_real_browser_interactive_fill_select_scroll_wait_tabs_and_annotated_scr
         # select dropdown
         after_sel = b.call(action="select", n=_n(page, "Color"), value="blue")
         assert "blue" in after_sel
+        # hover reveals dynamic content
+        hovered = b.call(action="hover", n=_n(after_sel, "Hover me"))
+        assert "hover revealed!" in hovered
         # wait for async JS
-        b.call(action="click", n=_n(after_sel, "Load async"))
+        b.call(action="click", n=_n(hovered, "Load async"))
         waited = b.call(action="wait", text="loaded async!", ms=3000)
         assert "loaded async!" in waited
-        # scroll down surfaces bottom elements
-        scrolled = b.call(action="scroll", direction="bottom")
-        assert "Bottom action" in scrolled
+        # find scrolls straight to bottom elements
+        found = b.call(action="find", text="Bottom action")
+        assert "Found" in found and "Bottom action" in found
         b.call(action="scroll", direction="top")
         top = b.call(action="read")
         # multi-tab stays open in interactive mode
@@ -506,12 +594,13 @@ def test_real_browser_interactive_fill_select_scroll_wait_tabs_and_annotated_scr
         # password input blocked in interactive_safe
         blocked_pw = b.call(action="fill", n=_n(closed, "Password"), text="s3cr3t")
         assert blocked_pw.startswith("Blocked:")
-        # annotated screenshot creates PNG and cleans up overlay
-        shot = b.call(action="screenshot", annotate=True)
-        assert "Screenshot saved:" in shot
-        shot_path = Path(shot.split("Screenshot saved:", 1)[1].strip())
-        assert shot_path.exists() and shot_path.stat().st_size > 100
-        shot_path.unlink(missing_ok=True)
+        # annotated screenshot + look vision path creates real PNG and hands bytes to vision_fn
+        seen_png = []
+        b.vision_fn = lambda raw, q: (seen_png.append((len(raw), q)) or "Saw button [1]")
+        looked = b.call(action="look", question="Find the search box")
+        assert "Saw button [1]" in looked and seen_png and seen_png[0][0] > 100
+        shot_line = next(l for l in looked.splitlines() if l.startswith("Screenshot:"))
+        Path(shot_line.split("Screenshot:", 1)[1].strip()).unlink(missing_ok=True)
         # fill + submit GET search form
         searched = b.call(action="fill", n=_n(closed, "Search box"), text="python", submit=True)
         assert "TITLE: Search Results" in searched
@@ -532,11 +621,11 @@ def test_real_browser_write_gated_requires_approval_then_allows(tmp_path, monkey
         assert need_pw.startswith("NEEDS_APPROVAL:")
         ok_pw = b.call(action="fill", n=_n(page, "Password"), text="hunter2", approved=True)
         assert 'value="••••"' in ok_pw and "hunter2" not in ok_pw
-        # POST submit requires approval first
+        # POST submit requires approval first, then one-shot action="approve" completes it
         need_post = b.call(action="click", n=_n(ok_pw, "Submit"))
-        assert need_post.startswith("NEEDS_APPROVAL:")
+        assert need_post.startswith("NEEDS_APPROVAL:") and "approval_id=" in need_post
         assert len(seen["posts"]) == posts_before
-        ok_post = b.call(action="click", n=_n(ok_pw, "Submit"), approved=True)
+        ok_post = b.call(action="approve")
         assert "posted" in ok_post and len(seen["posts"]) == posts_before + 1
     finally:
         b.shutdown()
@@ -549,12 +638,14 @@ def test_the_browse_tool_exposes_interactive_actions_and_safety_controls():
     props = spec["parameters"]["properties"]
     expected = {
         "open", "click", "fill", "type", "press", "select",
-        "scroll", "wait", "back", "read", "scrape", "screenshot",
+        "hover", "find", "scroll", "wait", "back", "read",
+        "scrape", "screenshot", "look",
         "tabs", "switch_tab", "close_tab",
+        "approve", "cancel", "history",
     }
     assert set(props["action"]["enum"]) == expected
     assert set(props["mode"]["enum"]) == {"read_only", "interactive_safe", "write_gated"}
-    assert "approved" in props and "annotate" in props
+    assert "approved" in props and "annotate" in props and "question" in props and "approval_id" in props
     assert "untrusted" in spec["description"] and "NEEDS_APPROVAL" in spec["description"]
 
 
@@ -568,11 +659,21 @@ def test_worker_pins_background_browse_to_read_only(monkeypatch):
     monkeypatch.setattr(tools, "dispatch", fake_dispatch)
     worker._guarded_dispatch("browse", {"action": "fill", "n": 1, "text": "hi", "mode": "write_gated", "approved": True})
     assert captured == [("browse", {"action": "fill", "n": 1, "text": "hi", "mode": "read_only", "approved": False})]
+    assert worker._guarded_dispatch("browse", {"action": "approve"}).startswith("Blocked:")
 
 
-def test_turn_guard_handles_needs_approval_and_browse_stuck():
+def test_turn_guard_handles_needs_approval_self_approval_and_browse_stuck():
     import turn_guard
     assert turn_guard.failed("NEEDS_APPROVAL: submitting POST form")
+    # Same-turn self-approval is always blocked even if Brian said "yes"
+    same_turn = [{"name": "browse", "args": {"action": "click"}, "result_snippet": "NEEDS_APPROVAL: submit"}]
+    ok, msg = turn_guard.can_approve_browse("yes go ahead", same_turn)
+    assert not ok and "cannot self-approve" in msg
+    # Next turn without explicit confirmation is blocked
+    ok2, msg2 = turn_guard.can_approve_browse("what else is on the page?", [])
+    assert not ok2 and "not explicitly approved" in msg2
+    # Next turn with confirmation is allowed
+    assert turn_guard.can_approve_browse("yes go ahead and submit it", []) == (True, "")
     calls = [{"name": "browse", "args": {"action": "click", "n": 1}, "result_snippet": "[STUCK_LOOP: unchanged]"}]
     assert "did not change" in turn_guard.browse_stuck(calls)
     blocked = [{"name": "browse", "args": {"action": "fill"}, "result_snippet": "Blocked: read-only"}] * 3

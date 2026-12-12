@@ -1390,21 +1390,28 @@ _BASE_TOOLS = [
                         "type": "string",
                         "enum": [
                             "open", "click", "fill", "type", "press", "select",
-                            "scroll", "wait", "back", "read", "scrape", "screenshot",
+                            "hover", "find", "scroll", "wait", "back", "read",
+                            "scrape", "screenshot", "look",
                             "tabs", "switch_tab", "close_tab",
+                            "approve", "cancel", "history",
                         ],
                         "description": (
                             "open=go to URL, click=click element n, fill=set text in input n, "
                             "type=type keystrokes into element n, press=press a keyboard key, "
-                            "select=choose dropdown option on n, scroll=scroll page, wait=wait for JS/text/selector, "
-                            "back=previous page, read=show current page, scrape=pull text/links/table, "
-                            "screenshot=save image (set annotate=true for numbered element boxes), "
-                            "tabs/switch_tab/close_tab=manage open tabs"
+                            "select=choose dropdown option on n, hover=hover over element n, "
+                            "find=search page text and scroll to first match, scroll=scroll page, "
+                            "wait=wait for JS/text/selector, back=previous page, read=show current page, "
+                            "scrape=pull text/links/table, screenshot=save image (annotate=true for [n] boxes), "
+                            "look=take annotated screenshot and visually inspect it with your vision model, "
+                            "tabs/switch_tab/close_tab=manage open tabs, "
+                            "approve/cancel=run or drop a pending NEEDS_APPROVAL step after Brian replies, "
+                            "history=show steps taken in this browser session"
                         ),
                     },
                     "url": {"type": "string", "description": "Page to open (action=open). http or https only."},
-                    "n": {"type": "integer", "description": "Element number from the snapshot list (click/fill/type/select)."},
-                    "text": {"type": "string", "description": "Text to enter (fill/type) or wait for (wait)."},
+                    "n": {"type": "integer", "description": "Element number from the snapshot list (click/fill/type/select/hover)."},
+                    "text": {"type": "string", "description": "Text to enter (fill/type), find (find), or wait for (wait)."},
+                    "question": {"type": "string", "description": "What to look for on screen (action=look)."},
                     "value": {"type": "string", "description": "Option value or label to choose (action=select)."},
                     "key": {"type": "string", "description": "Key to press, e.g. 'Enter', 'Escape', 'Tab' (action=press)."},
                     "submit": {"type": "boolean", "description": "Press Enter after fill/type (default false)."},
@@ -1419,12 +1426,13 @@ _BASE_TOOLS = [
                     "selector": {"type": "string", "description": "CSS selector for scrape or wait."},
                     "what": {"type": "string", "enum": ["text", "links", "table"], "description": "What to scrape (default text)."},
                     "annotate": {"type": "boolean", "description": "Draw numbered [n] boxes on screenshot (action=screenshot)."},
-                    "full_page": {"type": "boolean", "description": "Capture full scrollable page (action=screenshot)."},
+                    "full_page": {"type": "boolean", "description": "Capture full scrollable page (screenshot/look)."},
                     "mode": {
                         "type": "string",
                         "enum": ["read_only", "interactive_safe", "write_gated"],
                         "description": "Safety mode (default read_only; use interactive_safe or write_gated to interact).",
                     },
+                    "approval_id": {"type": "string", "description": "Optional approval_id from NEEDS_APPROVAL (action=approve)."},
                     "approved": {
                         "type": "boolean",
                         "description": "Only set true after Brian explicitly confirms a NEEDS_APPROVAL prompt.",
@@ -3210,9 +3218,9 @@ def dispatch(name, args, memory=None):
             return "Browsing is switched off (AMY_BROWSE=0)."
         import browse as _br
         _BROWSE_KEYS = (
-            "action", "url", "n", "text", "value", "key", "submit",
+            "action", "url", "n", "text", "question", "value", "key", "submit",
             "direction", "amount", "ms", "tab", "selector", "what",
-            "annotate", "full_page", "mode", "approved",
+            "annotate", "full_page", "mode", "approval_id", "approved",
         )
         cmd = {k: args[k] for k in _BROWSE_KEYS if args.get(k) not in (None, "")}
         print(f"  [browse] {cmd.get('action')} {cmd.get('url') or cmd.get('n') or cmd.get('selector') or cmd.get('direction') or ''}")

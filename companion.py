@@ -538,7 +538,14 @@ def run_turn(history, mem, image=None, amy_state=None,
             call_key = (name, tuple(sorted(
                 (k, str(v)) for k, v in args.items()
             ) if isinstance(args, dict) else ()))
-            if call_key in _seen_calls:
+            if (name == "browse" and isinstance(args, dict)
+                    and (args.get("action") == "approve" or args.get("approved") is True)):
+                _ok_ap, _ap_msg = _turn_guard.can_approve_browse(user_task, _logged_tool_calls)
+                if not _ok_ap:
+                    result = _ap_msg
+                else:
+                    result = tools.dispatch(name, args, mem)
+            elif call_key in _seen_calls:
                 result = _seen_calls[call_key]
                 print(f"  [tools] dedup — skipping repeated {name}", flush=True)
             else:
@@ -553,11 +560,15 @@ def run_turn(history, mem, image=None, amy_state=None,
                 "args": args if isinstance(args, dict) else str(args),
                 "result_snippet": str(result)[:200] if result else "",
             })
+            _stuck_note = _turn_guard.browse_stuck(_logged_tool_calls) if name == "browse" else ""
             reminder = (f"\n\n[You are mid-task. Complete the user's request: "
                         f"\"{user_task[:150]}\". Do not greet — keep working.]")
+            _body = str(result) if result else "done"
+            if _stuck_note and _stuck_note not in _body:
+                _body += f"\n[{_stuck_note}]"
             tool_reply = {
                 "role": "tool",
-                "content": (str(result) if result else "done") + reminder,
+                "content": _body + reminder,
             }
             messages.append(tool_reply)
             history.append(tool_reply)
@@ -860,7 +871,14 @@ def run_turn_streaming(history, mem, image=None, amy_state=None,
             call_key = (name, tuple(sorted(
                 (k, str(v)) for k, v in args.items()
             ) if isinstance(args, dict) else ()))
-            if call_key in _seen_calls:
+            if (name == "browse" and isinstance(args, dict)
+                    and (args.get("action") == "approve" or args.get("approved") is True)):
+                _ok_ap, _ap_msg = _turn_guard.can_approve_browse(user_task, _logged_tool_calls)
+                if not _ok_ap:
+                    result = _ap_msg
+                else:
+                    result = tools.dispatch(name, args, mem)
+            elif call_key in _seen_calls:
                 result = _seen_calls[call_key]
                 print(f"  [tools] dedup — skipping repeated {name}", flush=True)
             else:
@@ -875,11 +893,15 @@ def run_turn_streaming(history, mem, image=None, amy_state=None,
                 "result_snippet": str(result)[:200] if result else "",
             })
 
+            _stuck_note = _turn_guard.browse_stuck(_logged_tool_calls) if name == "browse" else ""
             reminder = (f"\n\n[You are mid-task. Complete the user's request: "
                         f"\"{user_task[:150]}\". Do not greet — keep working.]")
+            _body = str(result) if result else "done"
+            if _stuck_note and _stuck_note not in _body:
+                _body += f"\n[{_stuck_note}]"
             tool_reply = {
                 "role": "tool",
-                "content": (str(result) if result else "done") + reminder,
+                "content": _body + reminder,
             }
             messages.append(tool_reply)
             history.append(tool_reply)

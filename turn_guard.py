@@ -36,6 +36,29 @@ def real_work(calls: list) -> list:
     return [c for c in calls if c["name"] not in META_TOOLS and not failed(c.get("result_snippet"))]
 
 
+_BROWSE_APPROVE_OK = re.compile(
+    r"(?i)\b(?:yes|yeah|yep|yup|ok(?:ay)?|sure|approve(?:d)?|confirm(?:ed)?|go ahead|do it|proceed|"
+    r"submit(?: it)?|log ?in|sign ?in|buy(?: it)?|pay|post(?: it)?|send(?: it)?|delete(?: it)?|allow)\b"
+)
+
+
+def can_approve_browse(user_text: str, calls: list) -> tuple[bool, str]:
+    """Prevent Amy from self-approving a NEEDS_APPROVAL browser action without Brian's explicit reply."""
+    for c in (calls or []):
+        if c.get("name") == "browse" and str(c.get("result_snippet") or "").startswith("NEEDS_APPROVAL"):
+            return False, (
+                "Not done: you cannot self-approve a NEEDS_APPROVAL browser action in the same turn. "
+                "Stop, tell Brian clearly what action needs approval, and wait for his reply."
+            )
+    t = (user_text or "").strip()
+    if is_continue_word(t) or _BROWSE_APPROVE_OK.search(t):
+        return True, ""
+    return False, (
+        "Not done: Brian has not explicitly approved this browser write/sensitive action in his latest message. "
+        "Ask him to confirm first."
+    )
+
+
 def browse_stuck(calls: list) -> str:
     """Return a short redirection note when recent browse calls are looping or repeatedly blocked, else ''."""
     browse_calls = [c for c in (calls or []) if c.get("name") == "browse"]

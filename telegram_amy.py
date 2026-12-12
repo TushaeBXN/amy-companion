@@ -798,6 +798,21 @@ def _chat_turn(user_text: str, image_bytes: bytes | None = None,
                 result = ("Not done: Brian didn't ask you to post, comment, follow or upvote. "
                           "Tell him what you found and ask if he wants you to act on it.")
                 _log(f"  (blocked {name} {args.get('action','')} — not requested)")
+            elif (name == "browse" and isinstance(args, dict)
+                  and (args.get("action") == "approve" or args.get("approved") is True)):
+                _ok_ap, _ap_msg = _turn_guard.can_approve_browse(user_text, _logged_tool_calls)
+                if not _ok_ap:
+                    result = _ap_msg
+                    _wasted += 1
+                    _log("  (blocked browse self-approval)")
+                else:
+                    _wasted = 0
+                    try:
+                        result = tools.dispatch(name, args, mem)
+                    except Exception as _te:
+                        _log(f"  (tool {name} failed: {type(_te).__name__}: {_te})\n{_traceback.format_exc()}")
+                        result = f"[tool_error] {name}: {type(_te).__name__}: {_te}"
+                    seen[key] = result
             elif not is_owner and name == "remember_fact":
                 _remember_for(who, str(args.get("fact") or args.get("text") or args))
                 result = f"Remembered (private to {who})."

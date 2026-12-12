@@ -229,6 +229,33 @@ _ANNOTATE_ADD_JS = """
 
 _ANNOTATE_REMOVE_JS = "() => document.getElementById('__amy_som_overlay')?.remove()"
 
+_FIND_JS = """
+(needle) => {
+  const q = String(needle || '').trim().toLowerCase();
+  if (!q) return { count: 0, matched: '' };
+  const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_ELEMENT);
+  const hits = [];
+  let node;
+  while ((node = walker.nextNode())) {
+    const tag = node.tagName.toLowerCase();
+    if (tag === 'script' || tag === 'style' || tag === 'noscript') continue;
+    const r = node.getBoundingClientRect();
+    const st = getComputedStyle(node);
+    if (r.width < 2 || r.height < 2 || st.visibility === 'hidden' || st.display === 'none') continue;
+    // Match leaf-ish elements or interactive elements so we scroll to the specific match, not <body>.
+    const text = (node.innerText || node.value || node.getAttribute('aria-label') || '').trim();
+    if (!text || text.length > 600) continue;
+    if (text.toLowerCase().includes(q)) {
+      hits.push({ node, text: text.replace(/\\s+/g, ' ').slice(0, 120) });
+    }
+  }
+  if (!hits.length) return { count: 0, matched: '' };
+  const first = hits[0];
+  first.node.scrollIntoView({ behavior: 'instant', block: 'center' });
+  return { count: hits.length, matched: first.text };
+}
+"""
+
 
 def clean_text(text: str, limit: int = MAX_TEXT) -> str:
     text = re.sub(r"[ \t]+", " ", text or "")
@@ -576,6 +603,27 @@ class Session:
         self.page.wait_for_timeout(200)
         return self.snapshot()
 
+    def hover(self, n) -> str:
+        el, _, err = self._find_element(n)
+        if err:
+            return err
+        try:
+            el.hover(timeout=5000)
+        except Exception as e:
+            return f"Couldn't hover [{n}]: {str(e).splitlines()[0][:200]}."
+        self.page.wait_for_timeout(250)
+        return self.snapshot()
+
+    def find(self, text: str) -> str:
+        q = (text or "").strip()
+        if not q:
+            return "Specify text to find on the page."
+        res = self.page.evaluate(_FIND_JS, q) or {"count": 0, "matched": ""}
+        if not res.get("count"):
+            return f'No visible match for "{q}" on this page.\n' + self.snapshot()
+        self.page.wait_for_timeout(200)
+        return f'Found {res["count"]} match(es) for "{q}" (scrolled to: "{res["matched"]}").\n' + self.snapshot()
+
     def wait(self, ms: int = 1000, text: str = "", selector: str = "") -> str:
         timeout = max(100, min(int(ms or 1000), 10000))
         if selector:
@@ -705,6 +753,10 @@ class Session:
             return self.press(str(cmd.get("key", "")), approved=approved)
         if action == "scroll":
             return self.scroll(str(cmd.get("direction", "down")), cmd.get("amount", 600))
+        if action == "hover":
+            return self.hover(cmd.get("n"))
+        if action == "find":
+            return self.find(str(cmd.get("text", "")))
         if action == "wait":
             return self.wait(cmd.get("ms", 1000), str(cmd.get("text", "")), str(cmd.get("selector", "")))
         if action == "back":
